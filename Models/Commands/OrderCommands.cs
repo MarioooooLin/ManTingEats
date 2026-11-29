@@ -11,10 +11,13 @@ public static class OrderLimits
     /// <summary>桌號長度上限（2026-10-05 使用者決議只限制長度、中英數皆可）；資料庫欄位為 20，在此範圍內調整不需 Migration。</summary>
     public const int MaxTableNumberLength = 10;
 
-    /// <summary>辣度為 0（不辣）到 6 的數字，出單直接印數字；未選擇時預設 1（2026-10-05 使用者決議，取代原本五級中文辣度）。</summary>
-    public const int MinSpiceLevel = 0;
-    public const int MaxSpiceLevel = 6;
-    public const int DefaultSpiceLevel = 1;
+    /// <summary>
+    /// 辣度為 1（不辣）到 7 的數字，出單直接印數字；未選擇時預設 2（2026-10-05 使用者決議取代五級中文辣度，
+    /// 2026-11-30 v22 由 0～6 整體平移為 1～7，舊訂單資料由 Migration ShiftSpiceLevelToOneBased 一併 +1）。
+    /// </summary>
+    public const int MinSpiceLevel = 1;
+    public const int MaxSpiceLevel = 7;
+    public const int DefaultSpiceLevel = 2;
 
     /// <summary>
     /// 待出單品項上限（v14，2026-10-13 使用者決議）：出單內容放在網址交給 PassPRNT，過長可能列印失敗。
@@ -35,7 +38,7 @@ public sealed record AddOrderItemCommand(
     [Range(1, int.MaxValue, ErrorMessage = "請選擇品項")] int MenuItemId,
     [Range(1, OrderLimits.MaxQuantity, ErrorMessage = "數量需介於 1 到 99")] int Quantity,
     [StringLength(100, ErrorMessage = "備註不得超過 100 字")] string? Note = null,
-    [Range(OrderLimits.MinSpiceLevel, OrderLimits.MaxSpiceLevel, ErrorMessage = "辣度需介於 0 到 6")] int? SpiceLevel = null,
+    [Range(OrderLimits.MinSpiceLevel, OrderLimits.MaxSpiceLevel, ErrorMessage = "辣度需介於 {1} 到 {2}")] int? SpiceLevel = null,
     List<AddOnSelectionCommand>? AddOns = null);
 
 /// <summary>整批點餐（v14）：畫面上的「本次點餐」清單一次送出，全部成功或全部不寫入。</summary>

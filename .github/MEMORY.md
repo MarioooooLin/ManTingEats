@@ -48,6 +48,7 @@
   - 2026-11-30 叫號制開單與顧客聯（v19，`docs/prd/v19.md`）：訂單列表「內用」「外帶」一鍵開單、桌號改選填、未結帳單固定置頂（不受最新 10 筆限制）；第一次出單在廚房單後印撕線＋顧客聯（只印「您的單號」＋大字 #N）。**待 iPad 實機確認**：三位數單號是否超出紙寬、撕線是否好撕。
   - 2026-11-30 iPad 點餐畫面（v20，`docs/prd/v20.md`）：橫放左菜單、右固定點餐面板，點餐頁占滿寬度、字體放大、常用按鈕 56px；客製化面板 iPad 由右側滑出；備註快選按鈕。以 Docker WebKit 在 iPad 三種尺寸截圖檢查，**待店內 iPad 實際使用回饋**。
   - 2026-11-30 店長自行管理備註選項（v21，`docs/prd/v21.md`）：菜單管理新增「備註選項」分頁，可設共用或分類專屬，每分類上限 12 個；含 Migration `AddQuickNote`（建入原本 5 個共用選項）。
+  - 2026-11-30 辣度改為 1～7（v22，`docs/prd/v22.md`）：0～6 整體平移，預設 1 → 2；Migration `ShiftSpiceLevelToOneBased` 將舊訂單辣度 +1。
   - **待討論**：點餐入口（登入後直接進訂單列表、首頁放內用／外帶按鈕），使用者 2026-11-30 表示稍後再討論。
   - 2026-10-25 店長自行管理菜單分類（v17，`docs/prd/v17.md`）：分類改為資料表，菜單管理新增「分類」分頁（新增、改名、上移／下移、只停用不刪除；有上架品項時不能停用）；分類、品項、加料下架／停用的收到列表最下方收合區塊。含 Migration `AddMenuCategory`。使用者已於本機測試通過，2026-10-25 已部署（見下方部署紀錄），2026-10-26 使用者回報店內實測正常。
 - **接下來的期限與待辦**：
@@ -127,6 +128,25 @@
 - 2026-10-07 起 db 有健康檢查、web 會等 db 就緒才啟動，不再需要手動 `docker compose restart web`。
 - 若本機已裝 MySQL 佔用 3306（Mac 那台即是），需先到「系統設定 → MySQL」停用，否則 db 容器無法啟動。
 - GitHub repo 為**公開**，不得 commit 真實資料或機密。
+
+---
+
+### [2026-11-30] 辣度改為 1～7（v22）
+
+**變更內容**
+
+- `OrderLimits`：`MinSpiceLevel` 1、`MaxSpiceLevel` 7、`DefaultSpiceLevel` 2；`AddOrderItemCommand` 錯誤訊息改用 `{1}`／`{2}` 帶入範圍。點餐頁辣度按鈕依常數產生，畫面不需修改。
+- Migration `20261129183901_ShiftSpiceLevelToOneBased`：`UPDATE OrderItems SET SpiceLevel = SpiceLevel + 1 WHERE SpiceLevel IS NOT NULL`（Down 為 −1）。
+- 測試：`AmountValidationTests.SpiceLevel_OneToSeven`、預設辣度測試改用 `OrderLimits.DefaultSpiceLevel`。`docs/prd/v22.md`，`v4.md` 加註修訂。
+
+**決策原因**
+
+- 使用者決議整體平移（7 級意思不變），預設維持同一級（2）；舊資料一併 +1，否則舊訂單明細與補印的數字會變成不同意思。以 Migration 修改資料，正式環境部署時自動套用並留下紀錄，不手動下 SQL。
+
+**驗證結果**
+
+- Docker 內 .NET 9 SDK：`dotnet test` 239 項全數通過。
+- 本機套用 Migration 前後比對辣度分布：0～6 各筆數（2/5/4/6/6/3/1）完整平移為 1～7。
 
 ---
 

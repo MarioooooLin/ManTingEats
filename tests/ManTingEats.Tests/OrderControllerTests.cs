@@ -285,13 +285,13 @@ public sealed class OrderControllerTests : IDisposable
     }
 
     [Fact]
-    public async Task AddItems_CustomItemWithoutSpice_DefaultsToOne()
+    public async Task AddItems_CustomItemWithoutSpice_DefaultsToTwo()
     {
         var orderId = _host.SeedOrder();
 
         await _host.CreateController().AddItems(orderId, Batch(AddCommand(CustomItemId)));
 
-        Assert.Equal(1, Assert.Single(_host.LoadOrder(orderId).Items).SpiceLevel);
+        Assert.Equal(OrderLimits.DefaultSpiceLevel, Assert.Single(_host.LoadOrder(orderId).Items).SpiceLevel);
     }
 
     [Fact]
