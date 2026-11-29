@@ -1,3 +1,4 @@
+using ManTingEats.Models.Commands;
 using ManTingEats.Models.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -19,6 +20,7 @@ public sealed class AppDbContext : DbContext
     public DbSet<AddOn> AddOns => Set<AddOn>();
     public DbSet<OrderItemAddOn> OrderItemAddOns => Set<OrderItemAddOn>();
     public DbSet<DailyClosing> DailyClosings => Set<DailyClosing>();
+    public DbSet<QuickNote> QuickNotes => Set<QuickNote>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -46,6 +48,16 @@ public sealed class AppDbContext : DbContext
             // 分類名稱即點餐頁分頁標籤，重複會分不出來（含已停用的分類）
             entity.HasIndex(e => e.Name).IsUnique();
             entity.Property(e => e.Name).HasMaxLength(20);
+        });
+
+        modelBuilder.Entity<QuickNote>(entity =>
+        {
+            entity.Property(e => e.Text).HasMaxLength(QuickNoteLimits.MaxTextLength);
+            // 分類只能停用不能刪除（v17），不會有孤兒選項；仍設 Restrict 以免誤刪分類時連帶刪掉選項
+            entity.HasOne(e => e.Category)
+                .WithMany()
+                .HasForeignKey(e => e.CategoryId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<Order>(entity =>

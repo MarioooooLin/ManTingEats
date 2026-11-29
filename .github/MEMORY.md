@@ -6,7 +6,7 @@
 
 ## 📍 目前進度與下一步（交接用，每次收工前更新）
 
-> 最後更新：2026-11-06。開發者會在公司與家裡兩台電腦間切換，**對話紀錄不會同步**，接手時以本段為準。
+> 最後更新：2026-11-30。開發者會在公司與家裡兩台電腦間切換，**對話紀錄不會同步**，接手時以本段為準。
 
 ### 出單列印改為 iPad + PassPRNT（2026-10-04 實機測試通過）
 
@@ -44,6 +44,11 @@
     - 2026-11-06 07:20 曾在電腦 TTM00202 嘗試部署：該電腦的 SSH 金鑰未加入主機（`Permission denied (publickey)`），**部署未開始、正式環境仍為 v17**。該電腦已產生 `~/.ssh/mantingeats`（公鑰註解 `mantingeats-TTM00202`），尚未加入主機 `authorized_keys`；Vultr 網頁主控台無法貼上，可改在主機執行 `curl -s https://github.com/MarioooooLin.keys | grep GefrxNlugv >> /root/.ssh/authorized_keys`（需先把該公鑰加到 GitHub 帳號）。
     - **待辦：到已可連線的電腦部署**：`git pull` 取得本版 → 打烊後 SSH 到主機 → `sh scripts/backup-db.sh` 備份 → 確認未結帳訂單 0 張（只查筆數）→ `cd /opt/mantingeats && git pull && docker compose -f docker-compose.prod.yml up -d --build` → web 日誌確認 `Applying migration '20261106033526_AddDeliveryToDailyClosing'` 且無錯誤、HTTPS 登入頁 200 → 本機 `git tag v18 <部署的 commit> && git push origin v18` → MEMORY 補部署紀錄。
     - TTM00202 本機開發資料庫有 2026-09-29 假營業日（4 張單、1 筆支出，備註「測試-v18」）供測試 v18，只在該電腦本機。
+    - 2026-11-30 與 v19～v21 一起部署（見下方部署紀錄）。
+  - 2026-11-30 叫號制開單與顧客聯（v19，`docs/prd/v19.md`）：訂單列表「內用」「外帶」一鍵開單、桌號改選填、未結帳單固定置頂（不受最新 10 筆限制）；第一次出單在廚房單後印撕線＋顧客聯（只印「您的單號」＋大字 #N）。**待 iPad 實機確認**：三位數單號是否超出紙寬、撕線是否好撕。
+  - 2026-11-30 iPad 點餐畫面（v20，`docs/prd/v20.md`）：橫放左菜單、右固定點餐面板，點餐頁占滿寬度、字體放大、常用按鈕 56px；客製化面板 iPad 由右側滑出；備註快選按鈕。以 Docker WebKit 在 iPad 三種尺寸截圖檢查，**待店內 iPad 實際使用回饋**。
+  - 2026-11-30 店長自行管理備註選項（v21，`docs/prd/v21.md`）：菜單管理新增「備註選項」分頁，可設共用或分類專屬，每分類上限 12 個；含 Migration `AddQuickNote`（建入原本 5 個共用選項）。
+  - **待討論**：點餐入口（登入後直接進訂單列表、首頁放內用／外帶按鈕），使用者 2026-11-30 表示稍後再討論。
   - 2026-10-25 店長自行管理菜單分類（v17，`docs/prd/v17.md`）：分類改為資料表，菜單管理新增「分類」分頁（新增、改名、上移／下移、只停用不刪除；有上架品項時不能停用）；分類、品項、加料下架／停用的收到列表最下方收合區塊。含 Migration `AddMenuCategory`。使用者已於本機測試通過，2026-10-25 已部署（見下方部署紀錄），2026-10-26 使用者回報店內實測正常。
 - **接下來的期限與待辦**：
   - **2026-11-06 Vultr 促銷額度到期**，之後由信用卡扣款（主機＋自動備份約 $12／月）。
@@ -121,6 +126,33 @@
 - 2026-10-07 起 db 有健康檢查、web 會等 db 就緒才啟動，不再需要手動 `docker compose restart web`。
 - 若本機已裝 MySQL 佔用 3306（Mac 那台即是），需先到「系統設定 → MySQL」停用，否則 db 容器無法啟動。
 - GitHub repo 為**公開**，不得 commit 真實資料或機密。
+
+---
+
+### [2026-11-30] 叫號制開單與顧客聯（v19）、iPad 點餐畫面（v20）、店長管理備註選項（v21）
+
+**變更內容**
+
+- v19（`docs/prd/v19.md`）：
+  - `OrderController.Create` 桌號改選填（空白存 null，有填才做同桌提醒）；`Index` 新增 `OpenOrders`（所有未結帳單，不限營業日與筆數），`Views/Order/Index.cshtml` 頂部「內用」「外帶」一鍵開單（外帶為橘色外框）、未結帳區塊置頂，原開單頁改為「指定桌號開單」。
+  - 顧客聯：`PrintTicketViewModel.IncludeCustomerCopy`（`ConfirmPrint` 全單為 true、加點與 `Reprint` 為 false），`Print.cshtml` 在同一份 HTML 內接撕線與新增的 `_CustomerTicket.cshtml`（「您的單號」＋128px #N）。
+- v20（`docs/prd/v20.md`）：`Views/Order/Details.cshtml` 與 `site.css` 重排點餐頁（≥992px 左菜單、右 sticky 面板；lg 6/6、xl 7/5）、清單列一行排完、份數置中、`.btn-touch` 56px、點餐區字級 1.125rem；客製化面板改用 `customize-panel` class，≥992px 開啟前切換為 `offcanvas-end`（寬 480px），加料區取消 240px 限高；`_Layout.cshtml` 支援 `ViewData["ContainerClass"]`，點餐頁為 `container-fluid`。
+- v21（`docs/prd/v21.md`）：新增 `QuickNote` 實體與 Migration `20261129181502_AddQuickNote`（以 Docker .NET 9 SDK 的 `dotnet-ef 9.0.0` 產生，Up 中以 SQL 建入 5 個共用選項）；`MenuController` 新增 `CreateQuickNote`／`EditQuickNote`／`DeleteQuickNote`／`MoveQuickNote` 與 `ValidateQuickNoteAsync`；菜單管理新增「備註選項」分頁；`OrderDetailsViewModel.QuickNotesByCategory` 取代前端 `QUICK_NOTES` 常數。
+- 測試：`OrderControllerTests` 調整／新增開單與未結帳區塊、顧客聯斷言；新增 `QuickNoteTests`（11 項）。
+
+**決策原因**
+
+- 店內沒有桌號安排（使用者 2026-11-29），改叫號制：客人拿顧客聯報單號，未結帳單必須固定可見，不能被「今天最新 10 筆」擠掉。
+- 顧客聯採「同一次列印＋手撕」（使用者選 B）：Star PassPRNT 官方文件（Data Specifications）沒有列印份數參數，`cut` 只能指定印完後的切法；連續列印兩次需按兩次「打開」。顧客聯只印單號，網址增加有限，待出單 20 項上限不變。
+- 加點、補印不附顧客聯：客人第一次已拿到單號。
+- 備註選項依分類各自設定、每分類上限 12、只有店長管理（使用者 2026-11-30 決議）；選項可直接刪除，因為訂單備註存文字本身，不像分類／品項會影響歷史資料。
+- 實作方式：v19 與 v20 由 3 個 agent 各在獨立 worktree 實作後合併，v21 與後續版面修正在主對話完成；三版因檔案交錯（`OrderController`、`Details.cshtml`）合為同一個 commit。
+
+**驗證結果**
+
+- Docker 內 .NET 9 SDK：`dotnet test` 239 項全數通過。
+- 本機 `docker compose up -d --build`：套用 `AddDeliveryToDailyClosing`、`AddQuickNote` 成功；以 Playwright WebKit（Docker `mcr.microsoft.com/playwright/python:v1.49.0-noble`）在 1024×768、1180×820、1366×1024、390×844 截圖檢查點餐頁、客製化面板、訂單列表、備註選項分頁，並實測新增「喝」專屬選項只出現在飲料品項；測試資料皆已刪除。
+- 使用者以 Cloudflare 臨時通道在 iPad 開啟測試；顧客聯尚未以實體出單機確認。
 
 ---
 

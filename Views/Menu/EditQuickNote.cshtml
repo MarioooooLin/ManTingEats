@@ -1,0 +1,40 @@
+@model ManTingEats.Models.Commands.UpdateQuickNoteCommand
+@using Microsoft.AspNetCore.Mvc.Rendering
+@{
+    ViewData["Title"] = "編輯備註選項";
+}
+
+<div class="page-header">
+    <h1>編輯備註選項</h1>
+</div>
+
+<div class="row">
+    <div class="col-md-5">
+        <div class="card">
+            <div class="card-body">
+                <form asp-action="EditQuickNote" method="post">
+                    <input type="hidden" asp-for="Id" />
+                    <div asp-validation-summary="ModelOnly" class="text-danger"></div>
+                    <div class="mb-3">
+                        <label asp-for="Text" class="form-label"></label>
+                        <input asp-for="Text" class="form-control" maxlength="@ManTingEats.Models.Commands.QuickNoteLimits.MaxTextLength" autofocus />
+                        <span asp-validation-for="Text" class="text-danger"></span>
+                        <div class="form-text">點餐時點一下按鈕即加入備註，例如「不要蔥」「少冰」。</div>
+                    </div>
+                    <div class="mb-3">
+                        <label asp-for="CategoryId" class="form-label"></label>
+                        <select asp-for="CategoryId" asp-items="@((IEnumerable<SelectListItem>)ViewData["QuickNoteCategoryOptions"]!)" class="form-select"></select>
+                        <span asp-validation-for="CategoryId" class="text-danger"></span>
+                        <div class="form-text">選「所有分類共用」時每個分類都會顯示；每個分類最多 @ManTingEats.Models.Commands.QuickNoteLimits.MaxPerCategory 個（含共用）。</div>
+                    </div>
+                    <button type="submit" class="btn btn-primary">儲存</button>
+                    <a asp-action="Index" asp-fragment="notes" class="btn btn-outline-secondary">取消</a>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}

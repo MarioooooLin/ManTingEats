@@ -9,6 +9,10 @@
         <p class="text-muted mb-4">
             訂單 #@Model.Order.DailyNumber（@Model.Title.Replace("　", "")，@Model.Items.Count 項）<br />
             Safari 跳出「是否在 PassPRNT 中打開」時請按「打開」。
+            @if (Model.IncludeCustomerCopy)
+            {
+                <br /><strong>最後一張為顧客聯，請沿虛線撕下交給客人。</strong>
+            }
         </p>
         <p class="text-muted small mb-4">若沒有開啟（例如按了取消），品項仍維持「待出單」，可按下方按鈕重試。</p>
         <button type="button" id="btnPrint" class="btn btn-primary btn-lg mb-2">重新開啟 PassPRNT</button>
@@ -19,7 +23,9 @@
 </div>
 
 @* 出單內容放在 template 中不會顯示在畫面上，只供下方腳本取出 HTML 交給 PassPRNT *@
-<template id="ticketTemplate"><partial name="_Ticket" model="Model" /></template>
+@* 顧客聯（v19）放在同一個 template：PassPRNT 一次只能送一份內容且只在最後切紙，兩聯必須接在一起送出 *@
+<template id="ticketTemplate"><partial name="_Ticket" model="Model" />@if (Model.IncludeCustomerCopy)
+{<partial name="_CustomerTicket" model="Model" />}</template>
 
 @section Scripts {
     <script>

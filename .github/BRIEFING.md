@@ -51,6 +51,9 @@
 - [x] 點餐客製化模組（見 [docs/prd/v4.md](../docs/prd/v4.md)）：Model/Migration/Controller/View 已實作（全店共用加料清單、辣度 0～6、客製化品項數量鎖定 1），已套用至本機開發資料庫，尚待瀏覽器手動實測與 UI/UX 細節優化
 - [x] 日結（見 [docs/prd/v13.md](../docs/prd/v13.md)）：打烊時點收現金對帳（應有現金 = 零用金 + 營收 − 支出），有未結帳單時擋下；可重新日結並保留每次紀錄；店長與員工皆可日結，日結紀錄限店長
 - [x] 日結與營收報表加入外送營收（見 [docs/prd/v18.md](../docs/prd/v18.md)）：日結時手動填 Uber Eats／foodpanda 當日訂單數、營業額、實收（不影響現金對帳）；報表新增總營業額，淨利改以外送實收計算
+- [x] 叫號制開單與顧客聯（見 [docs/prd/v19.md](../docs/prd/v19.md)）：內用／外帶一鍵開單、桌號選填、未結帳單置頂；第一次出單附只印單號的顧客聯
+- [x] iPad 點餐畫面（見 [docs/prd/v20.md](../docs/prd/v20.md)）：橫放左右分欄、按鈕與字體放大、客製化面板右側滑出、備註快選
+- [x] 店長自行管理備註選項（見 [docs/prd/v21.md](../docs/prd/v21.md)）：可設共用或分類專屬，每分類最多 12 個
 > PRD MVP 五大模組（Auth/Menu/Order/Reservation/Reporting）均已實作並實機驗證。
 
 ## 已知待確認問題

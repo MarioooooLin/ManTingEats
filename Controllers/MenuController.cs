@@ -35,7 +35,11 @@ public sealed class MenuController : Controller
             .OrderBy(c => c.SortOrder).ThenBy(c => c.Id)
             .Select(c => new MenuCategoryRow(c, c.MenuItems.Count(m => m.IsActive), c.MenuItems.Count))
             .ToListAsync();
-        return View(new MenuIndexViewModel { Items = items, AddOns = addOns, Categories = categories });
+        var quickNotes = await _db.QuickNotes
+            .Include(n => n.Category)
+            .OrderBy(n => n.SortOrder).ThenBy(n => n.Id)
+            .ToListAsync();
+        return View(new MenuIndexViewModel { Items = items, AddOns = addOns, Categories = categories, QuickNotes = quickNotes });
     }
 
     [HttpGet]
@@ -396,5 +400,194 @@ public sealed class MenuController : Controller
         {
             ModelState.AddModelError(nameof(CreateMenuCategoryCommand.Name), "已有相同名稱的分類（含已停用），請改用其他名稱");
         }
+    }
+
+    // ── 備註快選選項（v21）：店長自行管理，點餐頁依品項分類顯示（共用＋該分類專屬） ──
+
+    [HttpGet]
+    public async Task<IActionResult> CreateQuickNote(int? categoryId)
+    {
+        await SetQuickNoteCategoryOptionsAsync(currentCategoryId: null);
+        return View(new CreateQuickNoteCommand(string.Empty, categoryId));
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> CreateQuickNote(CreateQuickNoteCommand command)
+    {
+        command = command with { Text = command.Text?.Trim() ?? string.Empty };
+        await ValidateQuickNoteAsync(command.Text, command.CategoryId, excludeId: null, currentCategoryId: null);
+        if (!ModelState.IsValid)
+        {
+            await SetQuickNoteCategoryOptionsAsync(currentCategoryId: null);
+            return View(command);
+        }
+
+        // 新選項排在最後；店長再以上移調整
+        var maxSortOrder = await _db.QuickNotes.MaxAsync(n => (int?)n.SortOrder) ?? -1;
+        _db.QuickNotes.Add(new QuickNote { Text = command.Text, CategoryId = command.CategoryId, SortOrder = maxSortOrder + 1 });
+        await _db.SaveChangesAsync();
+        TempData["Success"] = "已新增備註選項。";
+        return RedirectToAction(nameof(Index), null, "notes");
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> EditQuickNote(int id)
+    {
+        var note = await _db.QuickNotes.FindAsync(id);
+        if (note is null)
+        {
+            return NotFound();
+        }
+
+        await SetQuickNoteCategoryOptionsAsync(note.CategoryId);
+        return View(new UpdateQuickNoteCommand(note.Id, note.Text, note.CategoryId));
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> EditQuickNote(UpdateQuickNoteCommand command)
+    {
+        var note = await _db.QuickNotes.FindAsync(command.Id);
+        if (note is null)
+        {
+            return NotFound();
+        }
+
+        command = command with { Text = command.Text?.Trim() ?? string.Empty };
+        await ValidateQuickNoteAsync(command.Text, command.CategoryId, excludeId: note.Id, currentCategoryId: note.CategoryId);
+        if (!ModelState.IsValid)
+        {
+            await SetQuickNoteCategoryOptionsAsync(note.CategoryId);
+            return View(command);
+        }
+
+        note.Text = command.Text;
+        note.CategoryId = command.CategoryId;
+        await _db.SaveChangesAsync();
+        TempData["Success"] = "已更新備註選項。";
+        return RedirectToAction(nameof(Index), null, "notes");
+    }
+
+    /// <summary>
+    /// 備註選項可直接刪除（v21）：訂單品項的備註存的是文字本身，不參照選項，刪除不影響歷史訂單。
+    /// </summary>
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> DeleteQuickNote(int id)
+    {
+        var note = await _db.QuickNotes.FindAsync(id);
+        if (note is null)
+        {
+            return NotFound();
+        }
+
+        _db.QuickNotes.Remove(note);
+        await _db.SaveChangesAsync();
+        TempData["Success"] = $"已刪除備註選項「{note.Text}」。";
+        return RedirectToAction(nameof(Index), null, "notes");
+    }
+
+    /// <summary>
+    /// 與同一適用範圍（同分類，或同為共用）的上一個／下一個選項交換位置（direction：-1 上移、1 下移）。
+    /// 交換後依新順序全部重新編號，即使排序值重複也能正確移動；做法同 MoveCategory。
+    /// </summary>
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> MoveQuickNote(int id, int direction)
+    {
+        var notes = await _db.QuickNotes
+            .OrderBy(n => n.SortOrder).ThenBy(n => n.Id)
+            .ToListAsync();
+        var index = notes.FindIndex(n => n.Id == id);
+        if (index < 0)
+        {
+            return NotFound();
+        }
+
+        var step = Math.Sign(direction);
+        var target = index + step;
+        while (step != 0 && target >= 0 && target < notes.Count && notes[target].CategoryId != notes[index].CategoryId)
+        {
+            target += step;
+        }
+
+        if (step != 0 && target >= 0 && target < notes.Count)
+        {
+            (notes[index], notes[target]) = (notes[target], notes[index]);
+            for (var i = 0; i < notes.Count; i++)
+            {
+                notes[i].SortOrder = i;
+            }
+            await _db.SaveChangesAsync();
+        }
+
+        return RedirectToAction(nameof(Index), null, "notes");
+    }
+
+    /// <summary>
+    /// 備註選項的檢查（v21）：
+    /// 1. 分類須為啟用中（編輯時保留原本已停用的分類可通過，同品項的做法）。
+    /// 2. 同一分類在點餐頁看到的選項不可重複：專屬與專屬、專屬與共用都算重複，否則同一個按鈕會出現兩次。
+    /// 3. 每個分類在點餐頁最多 MaxPerCategory 個（共用＋專屬）；新增或改成共用時，每個啟用中的分類都要符合。
+    /// </summary>
+    private async Task ValidateQuickNoteAsync(string text, int? categoryId, int? excludeId, int? currentCategoryId)
+    {
+        if (categoryId is not null && categoryId != currentCategoryId
+            && !await _db.MenuCategories.AnyAsync(c => c.Id == categoryId && c.IsActive))
+        {
+            ModelState.AddModelError(nameof(CreateQuickNoteCommand.CategoryId), "分類不存在或已停用，請重新選擇");
+            return;
+        }
+
+        var others = await _db.QuickNotes
+            .Where(n => excludeId == null || n.Id != excludeId)
+            .Select(n => new { n.Text, n.CategoryId })
+            .ToListAsync();
+
+        if (!string.IsNullOrEmpty(text)
+            && others.Any(n => n.Text == text && (n.CategoryId == null || categoryId == null || n.CategoryId == categoryId)))
+        {
+            ModelState.AddModelError(nameof(CreateQuickNoteCommand.Text),
+                categoryId == null
+                    ? "已有相同文字的備註選項（共用或某個分類專屬），請改用其他文字"
+                    : "此分類已有相同文字的備註選項（含共用選項），請改用其他文字");
+            return;
+        }
+
+        var sharedCount = others.Count(n => n.CategoryId == null);
+        if (categoryId is not null)
+        {
+            var total = sharedCount + others.Count(n => n.CategoryId == categoryId) + 1;
+            if (total > QuickNoteLimits.MaxPerCategory)
+            {
+                ModelState.AddModelError(nameof(CreateQuickNoteCommand.CategoryId),
+                    $"此分類在點餐頁最多 {QuickNoteLimits.MaxPerCategory} 個備註選項（含共用），請先刪除不常用的選項");
+            }
+            return;
+        }
+
+        var activeCategories = await ActiveCategories().Select(c => new { c.Id, c.Name }).ToListAsync();
+        var full = activeCategories.FirstOrDefault(c => sharedCount + others.Count(n => n.CategoryId == c.Id) + 1 > QuickNoteLimits.MaxPerCategory);
+        if (full is not null || sharedCount + 1 > QuickNoteLimits.MaxPerCategory)
+        {
+            ModelState.AddModelError(nameof(CreateQuickNoteCommand.CategoryId),
+                full is null
+                    ? $"共用選項最多 {QuickNoteLimits.MaxPerCategory} 個，請先刪除不常用的選項"
+                    : $"分類「{full.Name}」在點餐頁最多 {QuickNoteLimits.MaxPerCategory} 個備註選項（含共用），請先刪除該分類不常用的選項，或改設為某個分類專屬");
+        }
+    }
+
+    /// <summary>適用分類下拉：「所有分類共用」＋啟用中的分類，編輯時另含選項目前的分類（即使已停用）。</summary>
+    private async Task SetQuickNoteCategoryOptionsAsync(int? currentCategoryId)
+    {
+        var categories = await _db.MenuCategories
+            .Where(c => c.IsActive || c.Id == currentCategoryId)
+            .OrderBy(c => c.SortOrder).ThenBy(c => c.Id)
+            .ToListAsync();
+        ViewData["QuickNoteCategoryOptions"] = categories
+            .Select(c => new SelectListItem(c.IsActive ? c.Name : $"{c.Name}（已停用）", c.Id.ToString()))
+            .Prepend(new SelectListItem("所有分類共用", string.Empty))
+            .ToList();
     }
 }

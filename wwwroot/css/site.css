@@ -216,8 +216,10 @@ body {
   gap: .5rem;
 }
 
+/* 份數 −／+ 放大到 56px（v20）：店內邊忙邊按，Apple 建議的 44pt 仍容易按錯 */
 .qty-stepper .qty-btn {
-  width: 48px;
+  width: 56px;
+  min-height: 56px;
   font-size: 1.25rem;
   font-weight: 700;
   flex: 0 0 auto;
@@ -230,6 +232,13 @@ body {
   font-weight: 600;
 }
 
+/* span 不像 input 會自動垂直置中，56px 高時數字會貼在上方（v20） */
+.qty-stepper span.form-control {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 /* 整批點餐（v14）：已放進本次點餐清單的卡片以底色標示 */
 .menu-item-card.in-cart {
   background: var(--brand-primary-light);
@@ -240,20 +249,38 @@ body {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: .5rem .75rem;
+  gap: .5rem;
 }
 
+/* 清單列一行排完（v20）：品名可縮、份數／小計／✕ 固定寬，面板太窄時才換行 */
 .cart-line-info {
-  flex: 1 1 12rem;
+  flex: 1 1 5rem;
   min-width: 0;
 }
 
+.cart-line-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .25rem .5rem;
+}
+
+.cart-line .qty-stepper {
+  gap: .25rem;
+}
+
+.cart-line .qty-stepper .qty-btn {
+  width: 48px;
+}
+
 .cart-line .qty-stepper span.form-control {
-  width: 3.5rem;
+  width: 2.5rem;
+  padding-left: .25rem;
+  padding-right: .25rem;
 }
 
 .cart-line-subtotal {
-  width: 4.5rem;
+  min-width: 3.5rem;
 }
 
 /* Soft badge 狀態樣式 */
@@ -274,7 +301,7 @@ body {
 /* 客製化點餐：辣度選擇按鈕列 */
 .spice-btn-group .spice-btn {
   flex: 1;
-  min-height: 44px;
+  min-height: 56px;
   font-weight: 600;
 }
 
@@ -432,4 +459,189 @@ body {
 
 .inactive-section > button:not(.collapsed) .inactive-section-arrow {
   transform: rotate(90deg);
+}
+
+/* ── 點餐畫面（v20）── */
+
+/* 常用按鈕的觸控高度：送出並出單、確認訂單、結帳、加入清單、結帳視窗的收款按鈕等 */
+.btn-touch {
+  min-height: 56px;
+  font-weight: 600;
+}
+
+/* 訂單頁標題列併入通路與桌號，縮小下方間距，讓 iPad 橫放時點餐工作區能完整顯示 */
+.order-header {
+  margin-bottom: .75rem;
+}
+
+.order-category-pills {
+  gap: .5rem;
+}
+
+.order-category-pills .nav-link {
+  min-height: 56px;
+  min-width: 88px;
+  padding: .5rem 1.25rem;
+  font-size: 1.1rem;
+  font-weight: 600;
+  border: 1px solid var(--bs-border-color);
+}
+
+/* 卡片下方的 −／+：欄寬有限，按鈕平分剩餘寬度、份數欄固定窄寬，高度維持 56px */
+.menu-item-stepper .qty-btn {
+  width: auto;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.menu-item-stepper span.form-control {
+  width: 2.75rem;
+  flex: 0 0 auto;
+  padding-left: .25rem;
+  padding-right: .25rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cart-line .cart-line-remove {
+  padding-left: .25rem;
+  padding-right: .25rem;
+  min-width: 48px;
+  min-height: 56px;
+}
+
+.cart-line-note-toggle {
+  min-height: 44px;
+}
+
+/* 清單列的備註編輯區換到下一行並佔滿整列 */
+.cart-line-note-editor {
+  flex: 1 1 100%;
+}
+
+/* 備註快選按鈕：選中時以品牌色填滿，與未選中的外框樣式區分 */
+.quick-note-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+
+.quick-note-btn {
+  min-height: 48px;
+  padding: .25rem 1rem;
+  font-weight: 600;
+}
+
+/* iPad 橫放（≥ 992px）：菜單與右側面板固定在畫面內、各自捲動，點餐過程不必捲動整頁 */
+@media (min-width: 992px) {
+  .order-menu-panel,
+  .order-side-panel {
+    position: sticky;
+    top: .75rem;
+    max-height: calc(100vh - 1.5rem);
+    max-height: calc(100dvh - 1.5rem);
+  }
+
+  .order-menu-panel .card-body {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .order-menu-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    /* 預留空間給卡片按下時的縮放與外框，避免被捲動框切邊 */
+    padding: 2px;
+  }
+
+  .order-side-panel {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 2px;
+  }
+}
+
+/* ── 點餐頁字級（v20）：配合 56px 按鈕放大文字，只套用在點餐工作區與客製化面板，不影響報表等表格頁 ── */
+.order-workspace,
+.customize-panel {
+  font-size: 1.125rem;
+}
+
+.menu-item-card .fw-bold {
+  font-size: 1.3rem;
+}
+
+.menu-item-card .small {
+  font-size: 1rem;
+}
+
+.order-workspace .btn-touch,
+.customize-panel .btn-touch {
+  font-size: 1.25rem;
+}
+
+.order-category-pills .nav-link {
+  font-size: 1.25rem;
+}
+
+.cart-line-subtotal {
+  font-size: 1.15rem;
+}
+
+/* ── 客製化面板（v20）：手機由底部彈出；iPad 橫放改由右側滑出（Details.cshtml 開啟前切換 class） ── */
+.customize-panel.offcanvas-bottom {
+  height: auto;
+  max-height: 85vh;
+}
+
+.customize-panel.offcanvas-end {
+  width: 480px;
+}
+
+.customize-panel .offcanvas-title {
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+.customize-panel .form-label {
+  font-weight: 600;
+}
+
+/* 份數框原本會被 flex 拉到整列寬，固定窄寬讓 −／+ 靠近數字 */
+.customize-panel #customizeQuantity {
+  flex: 0 0 5rem;
+  font-size: 1.25rem;
+}
+
+/* 加料列放大到 56px，勾選框與數量按鈕都好按 */
+.customize-panel .addon-row {
+  min-height: 56px;
+}
+
+.customize-panel .addon-row .form-check-input {
+  width: 1.75rem;
+  height: 1.75rem;
+}
+
+.customize-panel .spice-btn {
+  min-height: 56px;
+  font-size: 1.25rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 份數用 −／+ 調整，隱藏數字框內建的上下小箭頭（太小、手指點不到） */
+.customize-panel input[type=number]::-webkit-outer-spin-button,
+.customize-panel input[type=number]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.customize-panel input[type=number] {
+  -moz-appearance: textfield;
 }

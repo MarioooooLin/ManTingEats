@@ -83,7 +83,8 @@
             </div>
         </nav>
     </header>
-    <div class="container">
+    @* 頁面可用 ViewData["ContainerClass"] 改寬度（v20）：點餐頁在 iPad 橫放時占滿寬度，菜單每列可多放卡片 *@
+    <div class="@(ViewData["ContainerClass"] as string ?? "container")">
         <main role="main" class="pb-3">
             <partial name="_StatusMessage" />
             @RenderBody()

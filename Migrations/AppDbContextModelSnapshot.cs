@@ -398,6 +398,32 @@ namespace ManTingEats.Migrations
                     b.ToTable("OrderItemAddOns");
                 });
 
+            modelBuilder.Entity("ManTingEats.Models.Entities.QuickNote", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int?>("CategoryId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CategoryId");
+
+                    b.ToTable("QuickNotes");
+                });
+
             modelBuilder.Entity("ManTingEats.Models.Entities.Reservation", b =>
                 {
                     b.Property<int>("Id")
@@ -513,6 +539,16 @@ namespace ManTingEats.Migrations
                     b.Navigation("AddOn");
 
                     b.Navigation("OrderItem");
+                });
+
+            modelBuilder.Entity("ManTingEats.Models.Entities.QuickNote", b =>
+                {
+                    b.HasOne("ManTingEats.Models.Entities.MenuCategory", "Category")
+                        .WithMany()
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Category");
                 });
 
             modelBuilder.Entity("ManTingEats.Models.Entities.AddOn", b =>

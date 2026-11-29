@@ -10,6 +10,7 @@
     var inactiveAddOns = Model.AddOns.Where(a => !a.IsActive).ToList();
     var activeCategories = Model.Categories.Where(c => c.Category.IsActive).ToList();
     var inactiveCategories = Model.Categories.Where(c => !c.Category.IsActive).ToList();
+    var sharedNoteCount = Model.QuickNotes.Count(n => n.CategoryId == null);
 }
 
 @{
@@ -164,6 +165,58 @@
         </div>
     }
 
+    // 備註選項一組（共用或某分類專屬）；上移／下移只在同一組內交換（v21）
+    async Task QuickNoteGroup(string title, int? categoryId, List<QuickNote> notes, int? shownCount)
+    {
+        <div class="card mb-3">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <span class="fw-bold">@title</span>
+                <span class="d-flex align-items-center gap-2">
+                    @if (shownCount is not null)
+                    {
+                        <span class="small text-muted">點餐頁顯示 @shownCount／@ManTingEats.Models.Commands.QuickNoteLimits.MaxPerCategory</span>
+                    }
+                    <a asp-action="CreateQuickNote" asp-route-categoryId="@categoryId" class="btn btn-sm btn-outline-primary">+ 新增</a>
+                </span>
+            </div>
+            @if (notes.Count == 0)
+            {
+                <div class="card-body text-muted small">尚無選項</div>
+            }
+            else
+            {
+                <div class="table-responsive">
+                <table class="table table-hover mb-0">
+                    <tbody>
+                        @for (var i = 0; i < notes.Count; i++)
+                        {
+                            var note = notes[i];
+                            <tr>
+                                <td class="text-nowrap" style="width: 1%;">
+                                    <form asp-action="MoveQuickNote" asp-route-id="@note.Id" asp-route-direction="-1" method="post" class="d-inline">
+                                        <button type="submit" class="btn btn-sm btn-outline-secondary" aria-label="上移" disabled="@(i == 0)">↑</button>
+                                    </form>
+                                    <form asp-action="MoveQuickNote" asp-route-id="@note.Id" asp-route-direction="1" method="post" class="d-inline">
+                                        <button type="submit" class="btn btn-sm btn-outline-secondary" aria-label="下移" disabled="@(i == notes.Count - 1)">↓</button>
+                                    </form>
+                                </td>
+                                <td>@note.Text</td>
+                                <td class="text-end text-nowrap">
+                                    <a asp-action="EditQuickNote" asp-route-id="@note.Id" class="btn btn-sm btn-outline-secondary">編輯</a>
+                                    <form asp-action="DeleteQuickNote" asp-route-id="@note.Id" method="post" class="d-inline"
+                                          onsubmit="return confirm('確定要刪除這個備註選項？已點的訂單不受影響。');">
+                                        <button type="submit" class="btn btn-sm btn-outline-danger">刪除</button>
+                                    </form>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                </div>
+            }
+        </div>
+    }
+
     // 收合區塊預設收起，標題帶數量；沒有下架資料時不顯示
     async Task InactiveSection(string id, string title, int count, Func<Task> content)
     {
@@ -190,6 +243,7 @@
     <a asp-action="Create" class="btn btn-primary" data-menu-tab="items">+ 新增品項</a>
     <a asp-action="CreateAddOn" class="btn btn-primary d-none" data-menu-tab="addons">+ 新增加料</a>
     <a asp-action="CreateCategory" class="btn btn-primary d-none" data-menu-tab="categories">+ 新增分類</a>
+    <a asp-action="CreateQuickNote" class="btn btn-primary d-none" data-menu-tab="notes">+ 新增備註選項</a>
 </div>
 
 <ul class="nav nav-pills mb-3">
@@ -201,6 +255,9 @@
     </li>
     <li class="nav-item">
         <button class="nav-link" id="pill-categories" data-bs-toggle="pill" data-bs-target="#tab-categories" data-menu-tab="categories" type="button">分類</button>
+    </li>
+    <li class="nav-item">
+        <button class="nav-link" id="pill-notes" data-bs-toggle="pill" data-bs-target="#tab-notes" data-menu-tab="notes" type="button">備註選項</button>
     </li>
 </ul>
 
@@ -241,12 +298,24 @@
         }
         @{ await InactiveSection("inactive-categories", "已停用分類", inactiveCategories.Count, () => CategoryTable(inactiveCategories, showMove: false)); }
     </div>
+
+    <div class="tab-pane fade" id="tab-notes">
+        @* 備註快選選項（v21）：依適用範圍分組，「所有分類共用」在最前；點餐頁每個分類顯示「共用＋該分類專屬」，依各組順序 *@
+        <p class="text-muted">點餐時點一下即加入備註。每個分類在點餐頁最多顯示 @ManTingEats.Models.Commands.QuickNoteLimits.MaxPerCategory 個（含共用）；選項可直接刪除，不影響已點的訂單。</p>
+        @{ await QuickNoteGroup("所有分類共用", null, Model.QuickNotes.Where(n => n.CategoryId == null).ToList(), null); }
+        @foreach (var row in Model.Categories.Where(c => c.Category.IsActive || Model.QuickNotes.Any(n => n.CategoryId == c.Category.Id)))
+        {
+            var categoryNotes = Model.QuickNotes.Where(n => n.CategoryId == row.Category.Id).ToList();
+            var title = row.Category.IsActive ? $"「{row.Category.Name}」專屬" : $"「{row.Category.Name}」專屬（分類已停用，點餐頁不顯示）";
+            await QuickNoteGroup(title, row.Category.Id, categoryNotes, row.Category.IsActive ? sharedNoteCount + categoryNotes.Count : null);
+        }
+    </div>
 </div>
 
 
 @section Scripts {
     <script>
-        // 網址帶 #addons／#categories 時直接顯示該分頁：新增／編輯／上下架後導回本頁，不必再手動切換分頁
+        // 網址帶 #addons／#categories／#notes 時直接顯示該分頁：新增／編輯／上下架後導回本頁，不必再手動切換分頁
         (() => {
             const syncHeaderButton = tab => document.querySelectorAll('.page-header [data-menu-tab]')
                 .forEach(button => button.classList.toggle('d-none', button.dataset.menuTab !== tab));
@@ -259,7 +328,7 @@
                 });
             });
 
-            const hashPill = { '#addons': 'pill-addons', '#categories': 'pill-categories' }[location.hash];
+            const hashPill = { '#addons': 'pill-addons', '#categories': 'pill-categories', '#notes': 'pill-notes' }[location.hash];
             if (hashPill) {
                 bootstrap.Tab.getOrCreateInstance(document.getElementById(hashPill)).show();
             }

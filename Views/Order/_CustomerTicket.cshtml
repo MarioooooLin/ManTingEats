@@ -1,0 +1,17 @@
+@model ManTingEats.Models.PrintTicketViewModel
+@*
+    顧客聯（v19）：接在廚房單（_Ticket.cshtml）後面，與廚房單放在同一份 HTML 一次交給 PassPRNT。
+    PassPRNT 沒有「列印份數」參數，cut 也只能設定整份印完後的切法、無法在中間切一刀，
+    因此兩聯印在同一條紙上，中間印撕線由店員手撕，印完只在最後半切一次。
+    店內沒有桌號，客人憑單號加點與取餐，所以只印單號、其他都不印。
+    字級：58mm（size=2）列印寬度約 384 點，號碼 128px 粗體時三位數單號（#123）約 300 點寬，仍在紙內。
+*@
+<div style="font-family:-apple-system,'PingFang TC',sans-serif;padding:4px;">
+    @* 撕線上下留白，手撕時不會撕到廚房單的總金額或顧客聯的號碼 *@
+    <div style="height:48px;"></div>
+    <div style="border-top:3px dashed #000;text-align:center;font-size:22px;padding-top:4px;">✂ 請沿此線撕下</div>
+    <div style="height:40px;"></div>
+    <div style="text-align:center;font-size:26px;">您的單號</div>
+    <div style="text-align:center;font-size:128px;font-weight:bold;line-height:1.1;white-space:nowrap;">#@Model.Order.DailyNumber</div>
+    <div style="height:24px;"></div>
+</div>

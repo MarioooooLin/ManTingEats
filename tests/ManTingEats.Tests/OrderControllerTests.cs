@@ -23,15 +23,32 @@ public sealed class OrderControllerTests : IDisposable
 
     // ── 建立訂單 ────────────────────────────────────────────────
 
-    [Fact]
-    public async Task Create_DineInWithoutTable_ReturnsFormWithError()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("  ")]
+    public async Task Create_DineInWithoutTable_CreatesOrderWithNullTable(string? tableNumber)
     {
-        var controller = _host.CreateController();
+        // 桌號改為選填（v19）：一鍵開單不帶桌號，空白也存成 null
+        var result = await _host.CreateController().Create(new CreateOrderCommand(OrderChannel.DineIn, tableNumber));
 
-        var result = await controller.Create(new CreateOrderCommand(OrderChannel.DineIn, "  "));
+        Assert.IsType<RedirectToActionResult>(result);
+        using var db = _host.CreateDbContext();
+        var order = Assert.Single(db.Orders);
+        Assert.Equal(OrderChannel.DineIn, order.Channel);
+        Assert.Null(order.TableNumber);
+    }
 
-        Assert.IsType<ViewResult>(result);
-        Assert.False(controller.ModelState.IsValid);
+    [Fact]
+    public async Task Create_DineInWithoutTable_NoDuplicateTableWarning()
+    {
+        // 沒填桌號就沒有「同桌」可比對，連續一鍵開內用單不應被擋下確認
+        await _host.CreateController().Create(new CreateOrderCommand(OrderChannel.DineIn, null));
+
+        var result = await _host.CreateController().Create(new CreateOrderCommand(OrderChannel.DineIn, null));
+
+        Assert.IsType<RedirectToActionResult>(result);
+        using var db = _host.CreateDbContext();
+        Assert.Equal(2, db.Orders.Count());
     }
 
     [Fact]
@@ -112,6 +129,50 @@ public sealed class OrderControllerTests : IDisposable
 
         Assert.Equal(3, model.OpenCount);   // 今天 1 張＋以前營業日 2 張，已完成的不算
         Assert.Equal(1, Assert.Single(model.Results.Items).DailyNumber);
+    }
+
+    [Fact]
+    public async Task Index_OpenOrders_IncludesAllOpenAcrossDaysBeyondTen_OldestFirst()
+    {
+        // 未結帳區塊（v19）：前一營業日 1 張＋今天 12 張未結帳，超過最新 10 筆也要全部列出，先開的在前
+        SeedOrderAt(TodayStartUtc.AddHours(-3), 5, OrderStatus.Open);
+        for (var n = 1; n <= 12; n++)
+        {
+            SeedOrderAt(TodayStartUtc.AddMinutes(n), n, OrderStatus.Open);
+        }
+        SeedOrderAt(TodayStartUtc.AddMinutes(20), 13, OrderStatus.Completed);
+        SeedOrderAt(TodayStartUtc.AddMinutes(21), 14, OrderStatus.Voided);
+
+        var model = await IndexAsync();
+
+        Assert.Equal(13, model.OpenCount);
+        Assert.Equal(new[] { 5 }.Concat(Enumerable.Range(1, 12)), model.OpenOrders.Select(o => o.DailyNumber));
+        Assert.All(model.OpenOrders, o => Assert.Equal(OrderStatus.Open, o.Status));
+    }
+
+    [Fact]
+    public async Task Index_Search_StillShowsOpenOrders()
+    {
+        SeedOrderAt(TodayStartUtc.AddMinutes(1), 1, OrderStatus.Open);
+        SeedOrderAt(TodayStartUtc.AddDays(-5), 2, OrderStatus.Completed);
+
+        var model = await IndexAsync(status: OrderStatus.Completed);
+
+        Assert.Equal(2, Assert.Single(model.Results.Items).DailyNumber);
+        Assert.Equal(1, Assert.Single(model.OpenOrders).DailyNumber);
+    }
+
+    [Fact]
+    public async Task Index_OpenOrders_PendingPrintCountIncluded()
+    {
+        // 未結帳區塊不在最新 10 筆內時，「待出單 N 項」標示仍要算到
+        var oldOpenId = SeedOrderAt(TodayStartUtc.AddDays(-1), 9, OrderStatus.Open);
+        await _host.CreateController().AddItems(oldOpenId, Batch(AddCommand(SimpleItemId, quantity: 2)));
+
+        var model = await IndexAsync();
+
+        Assert.Empty(model.Results.Items);
+        Assert.Equal(1, model.PendingPrintCounts[oldOpenId]);
     }
 
     [Fact]
@@ -506,6 +567,8 @@ public sealed class OrderControllerTests : IDisposable
         var model = Assert.IsType<PrintTicketViewModel>(view.Model);
         Assert.Equal("全　單", model.Title);
         Assert.Equal(2, model.Items.Count);
+        // 全單附顧客聯（v19），客人憑單號加點與取餐
+        Assert.True(model.IncludeCustomerCopy);
         var ids = _host.LoadOrder(orderId).Items.Select(i => i.Id);
         Assert.Contains($"items={string.Join(',', ids)}", model.ResultPath);
         // 要等 PassPRNT 回報成功才標記已出單
@@ -523,6 +586,8 @@ public sealed class OrderControllerTests : IDisposable
         Assert.Equal("加　點", model.Title);
         Assert.Equal("訂單目前總金額", model.TotalLabel);
         Assert.Equal(2, Assert.Single(model.Items).Quantity);
+        // 加點時客人已有單號，不再附顧客聯（v19）
+        Assert.False(model.IncludeCustomerCopy);
     }
 
     [Fact]
@@ -641,6 +706,7 @@ public sealed class OrderControllerTests : IDisposable
         var model = Assert.IsType<PrintTicketViewModel>(view.Model);
         Assert.Equal("補　印", model.Title);
         Assert.DoesNotContain("items=", model.ResultPath);
+        Assert.False(model.IncludeCustomerCopy);
     }
 
     // ── 結帳與作廢（狀態轉換） ─────────────────────────────────

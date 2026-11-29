@@ -20,4 +20,10 @@ public sealed class PrintTicketViewModel
 
     /// <summary>PassPRNT 印完要回到的站內路徑（相對路徑，由前端補上目前網域，避免反向代理後主機名稱判斷錯誤）。</summary>
     public required string ResultPath { get; init; }
+
+    /// <summary>
+    /// 是否在廚房單後附上顧客聯（只印單號，v19）。店內沒有桌號，客人憑單號加點與取餐，
+    /// 因此只有第一次出單（全單）附上；加點與補印時客人手上已有單號，不再印。
+    /// </summary>
+    public bool IncludeCustomerCopy { get; init; }
 }

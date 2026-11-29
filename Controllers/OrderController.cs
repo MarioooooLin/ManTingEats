@@ -48,15 +48,14 @@ public sealed class OrderController : Controller
                 .ThenByDescending(o => o.Id)
                 .Take(OrderListSize);
 
-            // 列表只有今天最新 10 筆，較早或前一營業日的未結帳單可能不在畫面上，提示總張數避免漏結帳；要處理時再用狀態查詢
-            var openCount = await _db.Orders.CountAsync(o => o.Status == OrderStatus.Open);
-
             var todayResults = await PagedList<Order>.CreateAsync(todayOrders, 1, OrderListSize);
+            var defaultOpenOrders = await OpenOrdersAsync();
             return View(new OrderSearchViewModel
             {
                 Results = todayResults,
-                OpenCount = openCount,
-                PendingPrintCounts = await PendingPrintCountsAsync(todayResults.Items)
+                OpenOrders = defaultOpenOrders,
+                OpenCount = defaultOpenOrders.Count,
+                PendingPrintCounts = await PendingPrintCountsAsync(todayResults.Items.Concat(defaultOpenOrders))
             });
         }
 
@@ -85,6 +84,7 @@ public sealed class OrderController : Controller
             .ThenByDescending(o => o.Id);
 
         var results = await PagedList<Order>.CreateAsync(ordered, page, OrderListSize);
+        var openOrders = await OpenOrdersAsync();
         return View(new OrderSearchViewModel
         {
             IsSearch = true,
@@ -92,17 +92,31 @@ public sealed class OrderController : Controller
             End = end,
             Status = status,
             Results = results,
-            PendingPrintCounts = await PendingPrintCountsAsync(results.Items)
+            OpenOrders = openOrders,
+            OpenCount = openOrders.Count,
+            PendingPrintCounts = await PendingPrintCountsAsync(results.Items.Concat(openOrders))
         });
     }
 
     /// <summary>
+    /// 所有未結帳訂單（v19），不限營業日、不受最新 10 筆限制，先開的在前。
+    /// 沒有桌號安排後，加點與結帳都靠客人報單號找單；生意好時未結帳單可能被擠出「最新 10 筆」，因此固定列在列表最上方。
+    /// 查詢模式也照常顯示：查詢多半是查以前的單，但店員隨時可能要回來處理現場的未結帳單。
+    /// </summary>
+    private async Task<List<Order>> OpenOrdersAsync() =>
+        await _db.Orders
+            .Where(o => o.Status == OrderStatus.Open)
+            .OrderBy(o => o.CreatedAt)
+            .ThenBy(o => o.Id)
+            .ToListAsync();
+
+    /// <summary>
     /// 列表上未結帳訂單的待出單品項數（v14）：手機點餐不出單，讓 iPad 從列表一眼看出哪張單要出單。
-    /// 只查畫面上這一頁的訂單；沒有待出單的不會出現在結果中。
+    /// 只查畫面上的訂單（這一頁＋未結帳區塊）；沒有待出單的不會出現在結果中。
     /// </summary>
     private async Task<Dictionary<int, int>> PendingPrintCountsAsync(IEnumerable<Order> orders)
     {
-        var openIds = orders.Where(o => o.Status == OrderStatus.Open).Select(o => o.Id).ToList();
+        var openIds = orders.Where(o => o.Status == OrderStatus.Open).Select(o => o.Id).Distinct().ToList();
         return await _db.OrderItems
             .Where(i => openIds.Contains(i.OrderId) && !i.IsPrinted)
             .GroupBy(i => i.OrderId)
@@ -123,10 +137,8 @@ public sealed class OrderController : Controller
         // 去除前後空白，避免「A1」與「A1 」被視為不同桌而漏掉同桌未結帳提醒
         command = command with { TableNumber = command.TableNumber?.Trim() };
 
-        if (command.Channel == OrderChannel.DineIn && string.IsNullOrWhiteSpace(command.TableNumber))
-        {
-            ModelState.AddModelError(nameof(command.TableNumber), "內用訂單請填寫桌號");
-        }
+        // 桌號改為選填（v19）：店內沒有固定桌號安排，改以顧客聯上的單號辨識訂單；空白一律存 null
+        var tableNumber = string.IsNullOrWhiteSpace(command.TableNumber) ? null : command.TableNumber;
 
         if (!ModelState.IsValid)
         {
@@ -134,10 +146,11 @@ public sealed class OrderController : Controller
         }
 
         // 同桌可能因併桌而合理地開第二張單，僅提示不強制擋下，需使用者主動勾選確認
-        if (command.Channel == OrderChannel.DineIn && !confirmDuplicateTable)
+        // 沒填桌號就沒有「同桌」可比對（v19），只在有填桌號時提醒
+        if (command.Channel == OrderChannel.DineIn && tableNumber is not null && !confirmDuplicateTable)
         {
             var existingOpenOrder = await _db.Orders
-                .Where(o => o.Status == OrderStatus.Open && o.TableNumber == command.TableNumber)
+                .Where(o => o.Status == OrderStatus.Open && o.TableNumber == tableNumber)
                 .OrderByDescending(o => o.CreatedAt)
                 .FirstOrDefaultAsync();
             if (existingOpenOrder is not null)
@@ -150,7 +163,7 @@ public sealed class OrderController : Controller
         var order = new Order
         {
             Channel = command.Channel,
-            TableNumber = command.Channel == OrderChannel.DineIn ? command.TableNumber : null,
+            TableNumber = command.Channel == OrderChannel.DineIn ? tableNumber : null,
             Status = OrderStatus.Open,
             TotalAmount = 0,
             DailyNumber = await GetNextDailyNumberAsync(),
@@ -202,11 +215,25 @@ public sealed class OrderController : Controller
             .OrderBy(a => a.Name)
             .ToListAsync();
 
+        // 備註快選（v21）：共用選項排在前面，接著該分類專屬的，各自依店長設定的順序
+        var quickNotes = await _db.QuickNotes
+            .OrderBy(n => n.SortOrder).ThenBy(n => n.Id)
+            .Select(n => new { n.Text, n.CategoryId })
+            .ToListAsync();
+        var sharedNotes = quickNotes.Where(n => n.CategoryId == null).Select(n => n.Text).ToList();
+        var quickNotesByCategory = activeMenuItems
+            .Select(m => m.CategoryId)
+            .Distinct()
+            .ToDictionary(
+                categoryId => categoryId,
+                categoryId => sharedNotes.Concat(quickNotes.Where(n => n.CategoryId == categoryId).Select(n => n.Text)).ToList());
+
         return View(new OrderDetailsViewModel
         {
             Order = order,
             ActiveMenuItems = activeMenuItems,
             ActiveAddOns = activeAddOns,
+            QuickNotesByCategory = quickNotesByCategory,
             IsPhone = IsPhoneRequest
         });
     }
@@ -372,7 +399,9 @@ public sealed class OrderController : Controller
             Items = isFirstBatch ? order.Items.ToList() : pendingItems,
             TotalLabel = isFirstBatch ? "總金額" : "訂單目前總金額",
             PrintedAt = TaipeiTime.Now,
-            ResultPath = Url.Action(nameof(PrintResult), new { orderId, items = OrderTicket.FormatItemIds(pendingItems) })!
+            ResultPath = Url.Action(nameof(PrintResult), new { orderId, items = OrderTicket.FormatItemIds(pendingItems) })!,
+            // 顧客聯（v19）只隨全單附上；全單出單失敗重按「確認訂單」時仍是全單，會再附一次
+            IncludeCustomerCopy = isFirstBatch
         });
     }
 
@@ -666,7 +695,9 @@ public sealed class OrderController : Controller
             Items = order.Items.ToList(),
             TotalLabel = "總金額",
             PrintedAt = TaipeiTime.Now,
-            ResultPath = Url.Action(nameof(PrintResult), new { orderId = order.Id })!
+            ResultPath = Url.Action(nameof(PrintResult), new { orderId = order.Id })!,
+            // 補印是給店內對單用，客人手上已有顧客聯（v19），不再附上
+            IncludeCustomerCopy = false
         });
     }
 }
