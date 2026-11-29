@@ -48,7 +48,7 @@
   - 2026-11-30 叫號制開單與顧客聯（v19，`docs/prd/v19.md`）：訂單列表「內用」「外帶」一鍵開單、桌號改選填、未結帳單固定置頂（不受最新 10 筆限制）；第一次出單在廚房單後印撕線＋顧客聯（只印「您的單號」＋大字 #N）。**待 iPad 實機確認**：三位數單號是否超出紙寬、撕線是否好撕。
   - 2026-11-30 iPad 點餐畫面（v20，`docs/prd/v20.md`）：橫放左菜單、右固定點餐面板，點餐頁占滿寬度、字體放大、常用按鈕 56px；客製化面板 iPad 由右側滑出；備註快選按鈕。以 Docker WebKit 在 iPad 三種尺寸截圖檢查，**待店內 iPad 實際使用回饋**。
   - 2026-11-30 店長自行管理備註選項（v21，`docs/prd/v21.md`）：菜單管理新增「備註選項」分頁，可設共用或分類專屬，每分類上限 12 個；含 Migration `AddQuickNote`（建入原本 5 個共用選項）。
-  - 2026-11-30 辣度改為 1～7（v22，`docs/prd/v22.md`）：0～6 整體平移，預設 1 → 2；Migration `ShiftSpiceLevelToOneBased` 將舊訂單辣度 +1。
+  - 2026-11-30 辣度改為 1～7（v22，`docs/prd/v22.md`）：0～6 整體平移，預設 1 → 2；Migration `ShiftSpiceLevelToOneBased` 將舊訂單辣度 +1。2026-11-30 已部署。
   - **待討論**：點餐入口（登入後直接進訂單列表、首頁放內用／外帶按鈕），使用者 2026-11-30 表示稍後再討論。
   - 2026-10-25 店長自行管理菜單分類（v17，`docs/prd/v17.md`）：分類改為資料表，菜單管理新增「分類」分頁（新增、改名、上移／下移、只停用不刪除；有上架品項時不能停用）；分類、品項、加料下架／停用的收到列表最下方收合區塊。含 Migration `AddMenuCategory`。使用者已於本機測試通過，2026-10-25 已部署（見下方部署紀錄），2026-10-26 使用者回報店內實測正常。
 - **接下來的期限與待辦**：
@@ -80,6 +80,7 @@
   - `docker compose -f docker-compose.prod.yml up -d --build` 後 web／db／caddy 皆 Up，Caddy 已取得 Let's Encrypt 憑證，網站可正常開啟。
   - 更新程式：`cd /opt/mantingeats && git pull && docker compose -f docker-compose.prod.yml up -d --build`（資料存於 Docker volume，Migration 啟動時自動套用）。更新前可先 `sh scripts/backup-db.sh` 手動備份；**挑打烊時段更新**（約中斷 10～60 秒）。
   - 2026-10-13 01:28（**營業中**，使用者要求直接部署）更新至 `ce489b1`（v14 整批點餐／送出即出單、v15 取消與作廢、v16 外帶點完即結帳，皆無 Migration）：更新前手動備份 `mantingeats_20261013_012839.sql`；web 01:30 重啟，無錯誤、重啟次數 0，HTTPS 登入頁 200，未登入進入訂單導向登入；容器內 dll（01:29 建置）含 `AddItems`、`PrintDevice`、`PendingPrintCounts`，正式網站 `site.css` 含 `in-cart`，確認新版生效。部署由 Claude Code 透過 `.claude/settings.local.json`（不進版控）允許的 `ssh root@主機IP` 執行。
+  - 2026-11-30 02:41（打烊後，使用者要求直接部署；未結帳訂單 0 張）更新至 v22（辣度 1～7，**含資料 Migration `ShiftSpiceLevelToOneBased`**）：更新前手動備份 `mantingeats_20261130_024108.sql`；Migration 套用成功，比對辣度各級筆數（只查筆數）0～6 共 286 筆完整平移為 1～7；web 重啟次數 0、無錯誤，HTTPS 登入頁 200。tag `v22`。
   - 2026-11-30 02:24（打烊後，使用者要求直接部署；部署前確認未結帳訂單 0 張，只查筆數）更新至 v18～v21（同一次部署，**含 Migration `AddDeliveryToDailyClosing`、`AddQuickNote`**）：更新前手動備份 `mantingeats_20261130_022413.sql`；兩個 Migration 套用成功，`QuickNotes` 建入 5 個共用選項，web 重啟次數 0、無錯誤，HTTPS 登入頁 200、未登入進入訂單與菜單導向登入，正式網站 `site.css` 含 `customize-panel`，確認新版生效。tag `v18`～`v21` 皆打在部署的 commit（v18 未單獨部署過）。部署由這台 Mac 執行（SSH 金鑰可用）；顧客聯尚待店內實體出單機確認。
   - 2026-10-25 00:20（**營業中**，使用者要求直接部署；部署前確認未結帳訂單 0 張，只查筆數）更新至 `3552e91`（v17 店長自行管理菜單分類，**含 Migration `AddMenuCategory`**）：更新前手動備份 `mantingeats_20261025_002041.sql`；啟動時套用 Migration 成功，`MenuCategories` 建立吃／喝／其他，品項分類對應正確（原 0→吃 23 項、1→喝 14 項，皆上架），web 重啟次數 0、無錯誤，HTTPS 登入頁 200、未登入進入菜單導向登入，正式網站 `site.css` 含 `inactive-section-arrow`，確認新版生效。
   - 2026-10-10 02:57（打烊後）更新至 `e9dec9c`（v12 支出營業日／flatpickr 日曆／列表每頁 10 筆＋v13 日結）：更新前手動備份 `mantingeats_20261010_025712.sql`；Migration `AddDailyClosing` 套用成功（`DailyClosings` 0 筆）；web 無錯誤、重啟次數 0，HTTPS 登入頁 200，未登入進入日結導向登入，`flatpickr.min.js` 200。
