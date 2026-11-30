@@ -46,7 +46,7 @@
   - 2026-11-30 iPad 點餐畫面（v20，`docs/prd/v20.md`）：橫放左菜單、右固定點餐面板，點餐頁占滿寬度、字體放大、常用按鈕 56px；客製化面板 iPad 由右側滑出；備註快選按鈕。以 Docker WebKit 在 iPad 三種尺寸截圖檢查，**待店內 iPad 實際使用回饋**。
   - 2026-11-30 店長自行管理備註選項（v21，`docs/prd/v21.md`）：菜單管理新增「備註選項」分頁，可設共用或分類專屬，每分類上限 12 個；含 Migration `AddQuickNote`（建入原本 5 個共用選項）。
   - 2026-11-30 辣度改為 1～7（v22，`docs/prd/v22.md`）：0～6 整體平移，預設 1 → 2；Migration `ShiftSpiceLevelToOneBased` 將舊訂單辣度 +1。2026-11-30 已部署。
-  - 2026-11-30 內用出完單回到訂單列表（v23，`docs/prd/v23.md`）：使用者急件，本機測試通過；外帶維持停在訂單頁自動結帳。
+  - 2026-11-30 內用出完單回到訂單列表（v23，`docs/prd/v23.md`）：使用者急件，本機測試通過；外帶維持停在訂單頁自動結帳。2026-11-30 已部署；**尚待店內實測**。
   - **待討論**：點餐入口（登入後直接進訂單列表、首頁放內用／外帶按鈕），使用者 2026-11-30 表示稍後再討論。
   - **使用者確認（2026-11-30）**：目前只收現金、無多元支付安排；不需開發票；暫不請員工。尖峰時點餐來不及（現況：客人手寫點單、店員事後補打進系統），為下一階段優先優化目標；報表維度可一併規劃。
   - **規劃中（2026-11-30 提出，待使用者決定後以 2 個 agent 分頭實作）**：
@@ -57,7 +57,7 @@
   - **Cloudflare 代理（2026-11-30 決定，排在手機點餐上線前，獨立一次維運）**：DNS 由灰雲改橘雲。①憑證改用 Cloudflare Origin Certificate＋SSL 模式 Full (strict)（憑證與私鑰只放主機、不進 repo；改回灰雲時 Caddy 需改回 Let's Encrypt）；②Caddyfile 設 Cloudflare `trusted_proxies`、以 `CF-Connecting-IP` 取真實 IP 並傳給 web（否則手機點餐的 IP 頻率限制與封鎖會變成全店共用）；③Vultr 防火牆 80／443 只允許 Cloudflare IP 範圍；④手機點餐上線前在 Cloudflare 對 `/m` 設 1 條頻率限制規則。白天準備、打烊後切換，驗證 HTTPS 登入、iPad 出單、日誌為真實 IP。Cloudflare 免費方案與 Vultr 防火牆皆無額外費用（切換前再查官網確認）。還原：改回灰雲＋防火牆＋Caddy 改回 Let's Encrypt。
   - **2026-11-06 Vultr 促銷額度到期**，之後由信用卡扣款（主機＋自動備份約 $12／月）。
   - 正式環境還原演練：**2026-10-10 使用者決定取消**，不執行。`docs/operations.md` 仍保留演練章節與待辦勾選項，尚未同步修改。
-  - SSH 已於 2026-10-10 改為只允許金鑰登入＋fail2ban（健檢發現近 7 天約 6 萬次密碼暴力破解）。**另一台電腦需先加入 SSH 公鑰才能連線。** 電腦 TTM00202 已產生 `~/.ssh/mantingeats`（公鑰註解 `mantingeats-TTM00202`），截至 2026-11-06 尚未加入主機 `authorized_keys`；Vultr 網頁主控台無法貼上，可改在主機執行 `curl -s https://github.com/MarioooooLin.keys | grep GefrxNlugv >> /root/.ssh/authorized_keys`（需先把該公鑰加到 GitHub 帳號）。
+  - SSH 已於 2026-10-10 改為只允許金鑰登入＋fail2ban（健檢發現近 7 天約 6 萬次密碼暴力破解）。**另一台電腦需先加入 SSH 公鑰才能連線。** 電腦 TTM00202 已產生 `~/.ssh/mantingeats`（公鑰註解 `mantingeats-TTM00202`），**2026-11-30 已加入主機 `authorized_keys`，可用金鑰登入**（`ssh -i ~/.ssh/mantingeats root@主機IP`）；Vultr 網頁主控台無法貼上，可改在主機執行 `curl -s https://github.com/MarioooooLin.keys | grep GefrxNlugv >> /root/.ssh/authorized_keys`（需先把該公鑰加到 GitHub 帳號）。
   - MySQL 8.0 可能已結束支援（正式機為 8.0.46，支援狀態待官網確認），另排時間升級 8.4 LTS：帳號皆為 `caching_sha2_password`、無自訂參數，相容性風險低；升級後無法降版，需先備份、先在本機測。改兩個 compose 的 image 與 `Program.cs` 的 `ServerVersion`。
   - **開店前 iPad 確認**：v12 放大日曆（含「清除」、訂位時間）、新增支出預設營業日、v13 日結實際使用一次。
 - **規劃中（待使用者／店長決定）**：
@@ -82,6 +82,7 @@
   - 程式位於 `/opt/mantingeats`（`git clone`），`.env` 權限 600；兩組 DB 密碼以 `openssl rand -hex 16` 產生，**第一次啟動後不可再改**（MySQL 只在資料庫初始化時讀取）。網站帳密由使用者自行設定。
   - `docker compose -f docker-compose.prod.yml up -d --build` 後 web／db／caddy 皆 Up，Caddy 已取得 Let's Encrypt 憑證，網站可正常開啟。
   - 更新程式：`cd /opt/mantingeats && git pull && docker compose -f docker-compose.prod.yml up -d --build`（資料存於 Docker volume，Migration 啟動時自動套用）。更新前可先 `sh scripts/backup-db.sh` 手動備份；**挑打烊時段更新**（約中斷 10～60 秒）。
+  - 2026-11-30 18:55（**營業中**，使用者要求部署；部署前確認未結帳訂單 0 張，只查筆數）更新至 v23（內用出完單回到訂單列表，無 Migration）：更新前手動備份 `mantingeats_20261130_185330.sql`；web 重啟次數 0、日誌無錯誤，HTTPS 登入頁 200、未登入進入訂單導向登入。tag `v23`。部署由電腦 TTM00202 執行（當天已透過 Vultr 網頁主控台將其公鑰加入主機 `authorized_keys`）。
   - 2026-10-13 01:28（**營業中**，使用者要求直接部署）更新至 `ce489b1`（v14 整批點餐／送出即出單、v15 取消與作廢、v16 外帶點完即結帳，皆無 Migration）：更新前手動備份 `mantingeats_20261013_012839.sql`；web 01:30 重啟，無錯誤、重啟次數 0，HTTPS 登入頁 200，未登入進入訂單導向登入；容器內 dll（01:29 建置）含 `AddItems`、`PrintDevice`、`PendingPrintCounts`，正式網站 `site.css` 含 `in-cart`，確認新版生效。部署由 Claude Code 透過 `.claude/settings.local.json`（不進版控）允許的 `ssh root@主機IP` 執行。
   - 2026-11-30 02:41（打烊後，使用者要求直接部署；未結帳訂單 0 張）更新至 v22（辣度 1～7，**含資料 Migration `ShiftSpiceLevelToOneBased`**）：更新前手動備份 `mantingeats_20261130_024108.sql`；Migration 套用成功，比對辣度各級筆數（只查筆數）0～6 共 286 筆完整平移為 1～7；web 重啟次數 0、無錯誤，HTTPS 登入頁 200。tag `v22`。
   - 2026-11-30 02:24（打烊後，使用者要求直接部署；部署前確認未結帳訂單 0 張，只查筆數）更新至 v18～v21（同一次部署，**含 Migration `AddDeliveryToDailyClosing`、`AddQuickNote`**）：更新前手動備份 `mantingeats_20261130_022413.sql`；兩個 Migration 套用成功，`QuickNotes` 建入 5 個共用選項，web 重啟次數 0、無錯誤，HTTPS 登入頁 200、未登入進入訂單與菜單導向登入，正式網站 `site.css` 含 `customize-panel`，確認新版生效。tag `v18`～`v21` 皆打在部署的 commit（v18 未單獨部署過）。部署由這台 Mac 執行（SSH 金鑰可用）；顧客聯尚待店內實體出單機確認。
