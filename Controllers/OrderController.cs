@@ -465,6 +465,14 @@ public sealed class OrderController : Controller
         {
             TempData["AutoCheckout"] = true;
         }
+
+        // 內用出完單即回訂單列表（v23）：內用吃完才結帳，出單後留在訂單頁沒有下一步，
+        // 回到列表可直接開下一張單；仍有待出單品項時留在訂單頁，方便重按「確認訂單」
+        if (order.Channel == OrderChannel.DineIn && order.Status == OrderStatus.Open && order.Items.All(i => i.IsPrinted))
+        {
+            TempData["Success"] = $"#{order.DailyNumber} 已出單。";
+            return RedirectToAction(nameof(Index));
+        }
         return RedirectToAction(nameof(Details), new { id = orderId });
     }
 

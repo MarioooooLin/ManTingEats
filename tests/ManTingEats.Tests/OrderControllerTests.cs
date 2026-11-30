@@ -686,6 +686,54 @@ public sealed class OrderControllerTests : IDisposable
         Assert.Null(controller.TempData["AutoCheckout"]);
     }
 
+    // ── 內用出完單回到訂單列表 ───────────────────────────────────
+
+    [Fact]
+    public async Task MarkPrinted_DineInAllPrinted_RedirectsToOrderList()
+    {
+        var orderId = _host.SeedOrder(OrderStatus.Open, Item(), Item());
+        using (var db = _host.CreateDbContext())
+        {
+            db.Orders.Single(o => o.Id == orderId).Channel = OrderChannel.DineIn;
+            db.SaveChanges();
+        }
+        var ids = string.Join(',', _host.LoadOrder(orderId).Items.Select(i => i.Id));
+
+        var result = await _host.CreateController().MarkPrinted(orderId, ids);
+
+        var redirect = Assert.IsType<RedirectToActionResult>(result);
+        Assert.Equal("Index", redirect.ActionName);
+    }
+
+    [Fact]
+    public async Task MarkPrinted_DineInStillPending_StaysOnOrder()
+    {
+        var orderId = _host.SeedOrder(OrderStatus.Open, Item(), Item());
+        using (var db = _host.CreateDbContext())
+        {
+            db.Orders.Single(o => o.Id == orderId).Channel = OrderChannel.DineIn;
+            db.SaveChanges();
+        }
+        var firstId = _host.LoadOrder(orderId).Items.Min(i => i.Id);
+
+        var result = await _host.CreateController().MarkPrinted(orderId, firstId.ToString());
+
+        var redirect = Assert.IsType<RedirectToActionResult>(result);
+        Assert.Equal("Details", redirect.ActionName);
+    }
+
+    [Fact]
+    public async Task MarkPrinted_TakeoutAllPrinted_StaysOnOrder()
+    {
+        var orderId = _host.SeedOrder(OrderStatus.Open, Item(), Item());   // SeedOrder 為外帶
+        var ids = string.Join(',', _host.LoadOrder(orderId).Items.Select(i => i.Id));
+
+        var result = await _host.CreateController().MarkPrinted(orderId, ids);
+
+        var redirect = Assert.IsType<RedirectToActionResult>(result);
+        Assert.Equal("Details", redirect.ActionName);
+    }
+
     [Fact]
     public async Task Reprint_VoidedOrder_Rejected()
     {

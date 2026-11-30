@@ -41,23 +41,23 @@
   - 2026-10-13 未成立訂單取消即刪除（v15，`docs/prd/v15.md`）：從未出單的訂單「取消」改為直接刪除（不留單號、不進列表與日結），作廢只限已成立訂單，作廢時刪除未出單品項。使用者已於本機測試通過，已部署。
   - 2026-10-13 外帶點完即結帳（v16，`docs/prd/v16.md`）：外帶單出單成功且無待出單品項時，自動打開結帳視窗。使用者已於本機測試通過，已部署，2026-10-23 使用者回報店內實測正常。
   - 2026-11-06 日結與營收報表加入外送營收（v18，`docs/prd/v18.md`）：日結填 Uber Eats／foodpanda 訂單數、營業額、實收，報表新增總營業額、淨利改用外送實收。含 Migration `AddDeliveryToDailyClosing`。2026-11-30 已部署；**尚待店內實際日結使用一次**。
-    - 2026-11-06 07:20 曾在電腦 TTM00202 嘗試部署：該電腦的 SSH 金鑰未加入主機（`Permission denied (publickey)`），**部署未開始、正式環境仍為 v17**。該電腦已產生 `~/.ssh/mantingeats`（公鑰註解 `mantingeats-TTM00202`），尚未加入主機 `authorized_keys`；Vultr 網頁主控台無法貼上，可改在主機執行 `curl -s https://github.com/MarioooooLin.keys | grep GefrxNlugv >> /root/.ssh/authorized_keys`（需先把該公鑰加到 GitHub 帳號）。
-    - **待辦：到已可連線的電腦部署**：`git pull` 取得本版 → 打烊後 SSH 到主機 → `sh scripts/backup-db.sh` 備份 → 確認未結帳訂單 0 張（只查筆數）→ `cd /opt/mantingeats && git pull && docker compose -f docker-compose.prod.yml up -d --build` → web 日誌確認 `Applying migration '20261106033526_AddDeliveryToDailyClosing'` 且無錯誤、HTTPS 登入頁 200 → 本機 `git tag v18 <部署的 commit> && git push origin v18` → MEMORY 補部署紀錄。
     - TTM00202 本機開發資料庫有 2026-09-29 假營業日（4 張單、1 筆支出，備註「測試-v18」）供測試 v18，只在該電腦本機。
-    - 2026-11-30 02:24 與 v19～v21 一起部署（見下方部署紀錄）。
   - 2026-11-30 叫號制開單與顧客聯（v19，`docs/prd/v19.md`）：訂單列表「內用」「外帶」一鍵開單、桌號改選填、未結帳單固定置頂（不受最新 10 筆限制）；第一次出單在廚房單後印撕線＋顧客聯（只印「您的單號」＋大字 #N）。**待 iPad 實機確認**：三位數單號是否超出紙寬、撕線是否好撕。
   - 2026-11-30 iPad 點餐畫面（v20，`docs/prd/v20.md`）：橫放左菜單、右固定點餐面板，點餐頁占滿寬度、字體放大、常用按鈕 56px；客製化面板 iPad 由右側滑出；備註快選按鈕。以 Docker WebKit 在 iPad 三種尺寸截圖檢查，**待店內 iPad 實際使用回饋**。
   - 2026-11-30 店長自行管理備註選項（v21，`docs/prd/v21.md`）：菜單管理新增「備註選項」分頁，可設共用或分類專屬，每分類上限 12 個；含 Migration `AddQuickNote`（建入原本 5 個共用選項）。
   - 2026-11-30 辣度改為 1～7（v22，`docs/prd/v22.md`）：0～6 整體平移，預設 1 → 2；Migration `ShiftSpiceLevelToOneBased` 將舊訂單辣度 +1。2026-11-30 已部署。
+  - 2026-11-30 內用出完單回到訂單列表（v23，`docs/prd/v23.md`）：使用者急件，本機測試通過；外帶維持停在訂單頁自動結帳。
   - **待討論**：點餐入口（登入後直接進訂單列表、首頁放內用／外帶按鈕），使用者 2026-11-30 表示稍後再討論。
+  - **使用者確認（2026-11-30）**：目前只收現金、無多元支付安排；不需開發票；暫不請員工。尖峰時點餐來不及（現況：客人手寫點單、店員事後補打進系統），為下一階段優先優化目標；報表維度可一併規劃。
   - **規劃中（2026-11-30 提出，待使用者決定後以 2 個 agent 分頭實作）**：
     - 品項排行：目前列出期間內「賣過」的全部品項、依金額高→低，**0 銷售的上架品項不會出現**，也不能依份數或低→高排序。建議：排序切換（金額／份數 × 高→低／低→高）、列出 0 銷售上架品項並標「未售出」（已下架不列）、營收占比 %，加料排行比照。待決定：未售出品項是否另成一區。
     - 月結：目前沒有月結功能；營收報表「本月」即當月合計，且**已含外送**（總營業額＝店內＋外送營業額、淨利＝店內＋外送實收−支出，只計已日結的營業日並提示未日結天數）；日結紀錄每天一列含外送營業額，無月合計。待使用者選：A 月報表（每日一列＋月合計）、B 月結帳（存成不可變紀錄）、C 匯出 CSV／Excel、或維持現狀。
   - 2026-10-25 店長自行管理菜單分類（v17，`docs/prd/v17.md`）：分類改為資料表，菜單管理新增「分類」分頁（新增、改名、上移／下移、只停用不刪除；有上架品項時不能停用）；分類、品項、加料下架／停用的收到列表最下方收合區塊。含 Migration `AddMenuCategory`。使用者已於本機測試通過，2026-10-25 已部署（見下方部署紀錄），2026-10-26 使用者回報店內實測正常。
 - **接下來的期限與待辦**：
+  - **Cloudflare 代理（2026-11-30 決定，排在手機點餐上線前，獨立一次維運）**：DNS 由灰雲改橘雲。①憑證改用 Cloudflare Origin Certificate＋SSL 模式 Full (strict)（憑證與私鑰只放主機、不進 repo；改回灰雲時 Caddy 需改回 Let's Encrypt）；②Caddyfile 設 Cloudflare `trusted_proxies`、以 `CF-Connecting-IP` 取真實 IP 並傳給 web（否則手機點餐的 IP 頻率限制與封鎖會變成全店共用）；③Vultr 防火牆 80／443 只允許 Cloudflare IP 範圍；④手機點餐上線前在 Cloudflare 對 `/m` 設 1 條頻率限制規則。白天準備、打烊後切換，驗證 HTTPS 登入、iPad 出單、日誌為真實 IP。Cloudflare 免費方案與 Vultr 防火牆皆無額外費用（切換前再查官網確認）。還原：改回灰雲＋防火牆＋Caddy 改回 Let's Encrypt。
   - **2026-11-06 Vultr 促銷額度到期**，之後由信用卡扣款（主機＋自動備份約 $12／月）。
   - 正式環境還原演練：**2026-10-10 使用者決定取消**，不執行。`docs/operations.md` 仍保留演練章節與待辦勾選項，尚未同步修改。
-  - SSH 已於 2026-10-10 改為只允許金鑰登入＋fail2ban（健檢發現近 7 天約 6 萬次密碼暴力破解）。**另一台電腦需先加入 SSH 公鑰才能連線。**
+  - SSH 已於 2026-10-10 改為只允許金鑰登入＋fail2ban（健檢發現近 7 天約 6 萬次密碼暴力破解）。**另一台電腦需先加入 SSH 公鑰才能連線。** 電腦 TTM00202 已產生 `~/.ssh/mantingeats`（公鑰註解 `mantingeats-TTM00202`），截至 2026-11-06 尚未加入主機 `authorized_keys`；Vultr 網頁主控台無法貼上，可改在主機執行 `curl -s https://github.com/MarioooooLin.keys | grep GefrxNlugv >> /root/.ssh/authorized_keys`（需先把該公鑰加到 GitHub 帳號）。
   - MySQL 8.0 可能已結束支援（正式機為 8.0.46，支援狀態待官網確認），另排時間升級 8.4 LTS：帳號皆為 `caching_sha2_password`、無自訂參數，相容性風險低；升級後無法降版，需先備份、先在本機測。改兩個 compose 的 image 與 `Program.cs` 的 `ServerVersion`。
   - **開店前 iPad 確認**：v12 放大日曆（含「清除」、訂位時間）、新增支出預設營業日、v13 日結實際使用一次。
 - **規劃中（待使用者／店長決定）**：
@@ -132,6 +132,24 @@
 - 2026-10-07 起 db 有健康檢查、web 會等 db 就緒才啟動，不再需要手動 `docker compose restart web`。
 - 若本機已裝 MySQL 佔用 3306（Mac 那台即是），需先到「系統設定 → MySQL」停用，否則 db 容器無法啟動。
 - GitHub repo 為**公開**，不得 commit 真實資料或機密。
+
+---
+
+### [2026-11-30] 內用出完單回到訂單列表（v23）
+
+**變更內容**
+
+- `OrderController.MarkPrinted`：內用、未結帳且已無待出單品項時，導回訂單列表並顯示「#N 已出單」；仍有待出單品項時維持停在訂單頁。外帶維持 v16 自動打開結帳視窗。
+- 測試：`MarkPrinted_DineInAllPrinted_RedirectsToOrderList`、`MarkPrinted_DineInStillPending_StaysOnOrder`、`MarkPrinted_TakeoutAllPrinted_StaysOnOrder`。`docs/prd/v23.md`。
+
+**決策原因**
+
+- 使用者急件需求：內用吃完才結帳，出單後停在訂單頁沒有下一步，回到列表可直接開下一張單；外帶點完就付，維持停在訂單頁結帳。只改出單成功後的導向，出單、結帳規則不變，不需 Migration。
+
+**驗證結果**
+
+- 本機 .NET SDK：`dotnet test` 242 項全數通過。
+- 使用者本機 Docker 以模擬 PassPRNT 成功回呼測試：內用回到訂單列表、外帶停在訂單頁並打開結帳視窗，回報沒問題。
 
 ---
 
