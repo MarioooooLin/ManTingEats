@@ -120,7 +120,8 @@ public sealed class OrderController : Controller
         return await _db.OrderItems
             .Where(i => openIds.Contains(i.OrderId) && !i.IsPrinted)
             .GroupBy(i => i.OrderId)
-            .Select(g => new { OrderId = g.Key, Count = g.Count() })
+            // 以總份數計（v24）：客人點單用畫記寫份數，店員對單時數的是幾份而不是幾種品項
+            .Select(g => new { OrderId = g.Key, Count = g.Sum(i => i.Quantity) })
             .ToDictionaryAsync(x => x.OrderId, x => x.Count);
     }
 
@@ -281,7 +282,8 @@ public sealed class OrderController : Controller
         var pendingCount = order.Items.Count(i => !i.IsPrinted);
         if (pendingCount + command.Items.Count > OrderLimits.MaxPendingItems)
         {
-            TempData["Error"] = $"待出單最多 {OrderLimits.MaxPendingItems} 項（目前 {pendingCount} 項，本次 {command.Items.Count} 項），請分批送出；若有待出單品項，請先在 iPad 出單。";
+            // 上限仍以品項列數計：出單長度看的是行數（滷肉飯 x5 只佔一行），與份數無關
+            TempData["Error"] = $"待出單最多 {OrderLimits.MaxPendingItems} 種品項（目前 {pendingCount} 種，本次 {command.Items.Count} 種），請分批送出；若有待出單品項，請先在 iPad 出單。";
             return RedirectToAction(nameof(Details), new { id = orderId });
         }
 
@@ -301,7 +303,7 @@ public sealed class OrderController : Controller
         // 每次加點都重新加總，確保金額與品項清單一致（含加料）
         order.TotalAmount = ComputeTotal(order);
         await _db.SaveChangesAsync();
-        var summary = $"已送出 {newItems.Count} 項，共 {newItems.Sum(i => i.Quantity)} 份";
+        var summary = $"已送出 {newItems.Sum(i => i.Quantity)} 份";
         if (IsPhoneRequest)
         {
             TempData["Success"] = $"{summary}，請到 iPad 按「確認訂單」出單。";
@@ -572,10 +574,10 @@ public sealed class OrderController : Controller
         }
 
         // 結帳不補印（v5 決議）：待出單品項代表廚房從未收到，必須先出單或取消，避免漏做卻照收錢
-        var pendingCount = OrderTicket.PendingItems(order).Count;
-        if (pendingCount > 0)
+        var pendingServings = OrderTicket.PendingItems(order).Sum(i => i.Quantity);
+        if (pendingServings > 0)
         {
-            TempData["Error"] = $"尚有 {pendingCount} 項未出單，請先確認訂單或取消這些品項。";
+            TempData["Error"] = $"尚有 {pendingServings} 份未出單，請先確認訂單或取消這些品項。";
             return RedirectToAction(nameof(Details), new { id });
         }
 

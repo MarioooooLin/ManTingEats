@@ -64,9 +64,19 @@ public sealed class DailyClosingController : Controller
             ModelState.AddModelError(string.Empty, $"還有 {model.OpenOrders.Count} 張訂單未結帳，請先結帳或作廢後再日結。");
         }
 
-        if (model.IsReclose && string.IsNullOrWhiteSpace(command.Note))
+        // 補填外送（v24）：外送數字常在日結後才從平台後台查到，只改外送時不必寫原因，自動記下「補填外送」；
+        // 現金或系統數字有變動的重結仍須說明原因
+        var note = string.IsNullOrWhiteSpace(command.Note) ? null : command.Note.Trim();
+        if (model.IsReclose && note is null)
         {
-            ModelState.AddModelError($"Form.{nameof(command.Note)}", "重新日結請填寫原因");
+            if (IsDeliveryOnlyReclose(model.LatestClosing!, model.Summary, command))
+            {
+                note = DeliveryOnlyRecloseNote;
+            }
+            else
+            {
+                ModelState.AddModelError($"Form.{nameof(command.Note)}", "重新日結請填寫原因（只補填外送金額時免填）");
+            }
         }
 
         // 留空視為 0，系統分不出「真的是 0」與「忘了填」；只填一部分會讓總營業額或淨利少算，故同平台三格須一起填（整個平台留空可）
@@ -96,7 +106,7 @@ public sealed class DailyClosingController : Controller
             FoodpandaOrderCount = command.FoodpandaOrderCount ?? 0,
             FoodpandaSales = command.FoodpandaSales ?? 0,
             FoodpandaPayout = command.FoodpandaPayout ?? 0,
-            Note = string.IsNullOrWhiteSpace(command.Note) ? null : command.Note.Trim(),
+            Note = note,
             ClosedByEmployeeId = CurrentEmployeeId
         };
         _db.DailyClosings.Add(closing);
@@ -156,6 +166,27 @@ public sealed class DailyClosingController : Controller
         _ => "現金相符"
     };
 
+    public const string DeliveryOnlyRecloseNote = "補填外送";
+
+    /// <summary>
+    /// 與上一次日結相比，現金（零用金、實點）與系統數字（營收、支出、折扣、單數）都沒變、只有外送不同，
+    /// 視為補填外送；外送沒變就不算（那是無意義的重結，仍須填原因）。
+    /// </summary>
+    private static bool IsDeliveryOnlyReclose(DailyClosing latest, DailyClosingSummary summary, CloseDayCommand command) =>
+        command.OpeningCash == latest.OpeningCash
+        && command.CountedCash == latest.CountedCash
+        && summary.Revenue == latest.Revenue
+        && summary.ExpenseTotal == latest.ExpenseTotal
+        && summary.DiscountTotal == latest.DiscountTotal
+        && summary.CompletedOrderCount == latest.CompletedOrderCount
+        && summary.VoidedOrderCount == latest.VoidedOrderCount
+        && ((command.UberEatsOrderCount ?? 0) != latest.UberEatsOrderCount
+            || (command.UberEatsSales ?? 0) != latest.UberEatsSales
+            || (command.UberEatsPayout ?? 0) != latest.UberEatsPayout
+            || (command.FoodpandaOrderCount ?? 0) != latest.FoodpandaOrderCount
+            || (command.FoodpandaSales ?? 0) != latest.FoodpandaSales
+            || (command.FoodpandaPayout ?? 0) != latest.FoodpandaPayout);
+
     private void ValidateDeliveryComplete(string fieldPrefix, string platform, int? orderCount, decimal? sales, decimal? payout)
     {
         if (orderCount is null && sales is null && payout is null)
@@ -203,9 +234,10 @@ public sealed class DailyClosingController : Controller
             OpenOrders = openOrders,
             LatestClosing = latest,
             // 零用金沿用上次日結填的金額（重結時），否則用設定的預設值；外送數字重結時也沿用，只需修正有錯的欄位
+            // 實點現金重結時也沿用（v24）：補填外送不必重新點收，現金有出入時再改
             Form = form ?? (latest is null
                 ? new CloseDayCommand(businessDate, _defaultOpeningCash, null, null)
-                : new CloseDayCommand(businessDate, latest.OpeningCash, null, null,
+                : new CloseDayCommand(businessDate, latest.OpeningCash, latest.CountedCash, null,
                     latest.UberEatsOrderCount, latest.UberEatsSales, latest.UberEatsPayout,
                     latest.FoodpandaOrderCount, latest.FoodpandaSales, latest.FoodpandaPayout))
         };

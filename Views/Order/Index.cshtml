@@ -54,7 +54,7 @@ else
                     }
                     @if (Model.PendingPrintCounts.TryGetValue(order.Id, out var openPendingCount))
                     {
-                        <span class="badge bg-danger fs-6 ms-1">待出單 @openPendingCount 項</span>
+                        <span class="badge bg-danger fs-6 ms-1">待出單 @openPendingCount 份</span>
                     }
                     <span class="d-block small text-muted mt-1">
                         @* 以前營業日的單號會重複，標出日期避免和今天同號的單搞混 *@
@@ -141,7 +141,7 @@ else
                             @* 手機點餐不出單（v14），標示讓 iPad 知道哪張單要按「確認訂單」 *@
                             @if (Model.PendingPrintCounts.TryGetValue(order.Id, out var pendingPrintCount))
                             {
-                                <span class="badge bg-danger">待出單 @pendingPrintCount 項</span>
+                                <span class="badge bg-danger">待出單 @pendingPrintCount 份</span>
                             }
                         </td>
                         <td class="text-end">

@@ -64,6 +64,8 @@
 @if (order.Status == OrderStatus.Open)
 {
     var pendingCount = order.Items.Count(i => !i.IsPrinted);
+    @* 畫面顯示以總份數計（v24）：客人點單用畫記寫份數，店員對單數的是幾份；待出單上限仍以 pendingCount（品項列數）判斷 *@
+    var pendingServings = order.Items.Where(i => !i.IsPrinted).Sum(i => i.Quantity);
     var hasPrintedItems = order.Items.Any(i => i.IsPrinted);
     @* 結帳不補印（v5）：仍有待出單品項時先擋下，提示先出單；後端 Checkout 也會再檢查一次 *@
     var unprintedCount = order.Items.Count(i => !i.IsPrinted);
@@ -171,7 +173,7 @@
                         @if (pendingCount > 0 && Model.IsPhone)
                         {
                             @* 手機不接印表機（v14），不顯示「確認訂單」以免出單失敗，改提示到 iPad 出單 *@
-                            <div class="alert alert-warning py-2 mb-2">尚有 @pendingCount 項待出單，請到 iPad 按「確認訂單」出單。</div>
+                            <div class="alert alert-warning py-2 mb-2">尚有 @pendingServings 份待出單，請到 iPad 按「確認訂單」出單。</div>
                         }
                         else if (pendingCount > 0)
                         {
@@ -179,7 +181,7 @@
                             <form asp-action="ConfirmPrint" method="post" id="confirmPrintForm"
                                   data-auto-print="@((TempData["AutoPrint"] is true).ToString().ToLowerInvariant())">
                                 <input type="hidden" name="orderId" value="@order.Id" />
-                                <button type="submit" class="btn btn-primary btn-lg btn-touch w-100">確認訂單（@pendingCount 項）</button>
+                                <button type="submit" class="btn btn-primary btn-lg btn-touch w-100">確認訂單（@pendingServings 份）</button>
                             </form>
                         }
                         @if (!hasPrintedItems)
@@ -198,7 +200,7 @@
                     <button type="button" class="btn btn-success btn-lg btn-touch w-100" data-bs-toggle="modal" data-bs-target="#checkoutModal" @(order.Items.Count == 0 || unprintedCount > 0 ? "disabled" : "")>結帳（應收 $@order.TotalAmount.ToString("F0")）</button>
                     @if (unprintedCount > 0)
                     {
-                        <div class="text-muted small mt-1">尚有 @unprintedCount 項未出單，請先確認訂單或移除這些品項。</div>
+                        <div class="text-muted small mt-1">尚有 @pendingServings 份未出單，請先確認訂單或移除這些品項。</div>
                     }
                 </div>
 
@@ -206,10 +208,10 @@
                 <div class="card order-summary">
                     <div class="card-header d-flex justify-content-between align-items-center gap-2">
                         <span>
-                            已點 @order.Items.Count 項
+                            已點 @order.Items.Sum(i => i.Quantity) 份
                             @if (pendingCount > 0)
                             {
-                                <span class="badge badge-soft-warning">待出單 @pendingCount 項</span>
+                                <span class="badge badge-soft-warning">待出單 @pendingServings 份</span>
                             }
                         </span>
                         @if (order.Items.Count > 0)
@@ -951,13 +953,15 @@
             var overLimit = pending + cart.length > maxPending;
             var warning = document.getElementById('cartLimitWarning');
             warning.hidden = !overLimit;
-            warning.textContent = '待出單最多 ' + maxPending + ' 項（目前 ' + pending + ' 項，本次 ' + cart.length
-                + ' 項），請減少品項分批送出；若有待出單品項，請先在 iPad 出單。';
+            warning.textContent = '待出單最多 ' + maxPending + ' 種品項（目前 ' + pending + ' 種，本次 ' + cart.length
+                + ' 種），請減少品項分批送出；若有待出單品項，請先在 iPad 出單。';
 
             var total = cart.reduce(function (sum, l) { return sum + lineSubtotal(l); }, 0);
             var submit = document.getElementById('cartSubmit');
             submit.disabled = overLimit;
-            submit.textContent = cartForm.dataset.submitLabel + ' ' + cart.length + ' 項（$' + total.toFixed(0) + '）';
+            // 按鈕顯示總份數（v24），方便對照客人點單上的畫記
+            var servings = cart.reduce(function (sum, l) { return sum + l.quantity; }, 0);
+            submit.textContent = cartForm.dataset.submitLabel + ' ' + servings + ' 份（$' + total.toFixed(0) + '）';
             document.getElementById('cartSection').hidden = cart.length === 0;
             document.getElementById('cartEmptyHint').hidden = cart.length > 0;
         }

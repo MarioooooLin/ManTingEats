@@ -264,6 +264,67 @@ public sealed class DailyClosingControllerTests : IDisposable
         Assert.Equal(200m, model.Form.FoodpandaPayout);
     }
 
+    // ── 補填外送（v24） ─────────────────────────────────────────
+
+    [Fact]
+    public async Task Close_RecloseOnlyDeliveryChanged_NoNoteNeeded()
+    {
+        await CreateController().Close(Command(counted: 15000m));
+
+        var result = await CreateController().Close(Command(counted: 15000m) with
+        {
+            UberEatsOrderCount = 3, UberEatsSales = 900m, UberEatsPayout = 650m
+        });
+
+        Assert.IsType<RedirectToActionResult>(result);
+        var closings = LoadClosings();
+        Assert.Equal(2, closings.Count);
+        Assert.Equal(900m, closings[1].UberEatsSales);
+        Assert.Equal("補填外送", closings[1].Note);   // 自動記下原因，紀錄仍看得出為何重結
+    }
+
+    [Fact]
+    public async Task Close_RecloseCashChanged_StillRequiresNote()
+    {
+        await CreateController().Close(Command(counted: 15000m));
+        var controller = CreateController();
+
+        var result = await controller.Close(Command(counted: 14900m) with
+        {
+            UberEatsOrderCount = 3, UberEatsSales = 900m, UberEatsPayout = 650m
+        });
+
+        Assert.IsType<ViewResult>(result);
+        Assert.True(controller.ModelState.ContainsKey("Form.Note"));
+        Assert.Single(LoadClosings());
+    }
+
+    [Fact]
+    public async Task Close_RecloseNumbersChangedSinceLast_StillRequiresNote()
+    {
+        await CreateController().Close(Command(counted: 15000m));
+        SeedExpense(Today, 200m);   // 日結後系統數字有變，不只是補填外送
+        var controller = CreateController();
+
+        var result = await controller.Close(Command(counted: 15000m) with
+        {
+            UberEatsOrderCount = 3, UberEatsSales = 900m, UberEatsPayout = 650m
+        });
+
+        Assert.IsType<ViewResult>(result);
+        Assert.True(controller.ModelState.ContainsKey("Form.Note"));
+    }
+
+    [Fact]
+    public async Task Index_Reclose_PrefillsCountedCash()
+    {
+        await CreateController().Close(Command(counted: 15000m));
+
+        var model = await IndexAsync();
+
+        Assert.Equal(15000m, model.Form.CountedCash);   // 補填外送時不必重新點收現金
+    }
+
     [Theory]
     [InlineData(-1, 0, false)]     // 訂單數不可為負
     [InlineData(0, -100, false)]   // 金額不可為負

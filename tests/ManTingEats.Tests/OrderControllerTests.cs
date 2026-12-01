@@ -172,7 +172,7 @@ public sealed class OrderControllerTests : IDisposable
         var model = await IndexAsync();
 
         Assert.Empty(model.Results.Items);
-        Assert.Equal(1, model.PendingPrintCounts[oldOpenId]);
+        Assert.Equal(2, model.PendingPrintCounts[oldOpenId]);   // 份數（v24）
     }
 
     [Fact]
@@ -380,7 +380,7 @@ public sealed class OrderControllerTests : IDisposable
         Assert.Equal(3, order.Items.Count);
         Assert.All(order.Items, i => Assert.False(i.IsPrinted));
         Assert.Equal(200m + 130m + 240m, order.TotalAmount);
-        Assert.Equal("已送出 3 項，共 5 份。", controller.TempData["Success"]);
+        Assert.Equal("已送出 5 份。", controller.TempData["Success"]);
         Assert.Equal(true, controller.TempData["AutoPrint"]);   // 非手機：送出即出單
     }
 
@@ -395,7 +395,7 @@ public sealed class OrderControllerTests : IDisposable
 
         await controller.AddItems(orderId, Batch(AddCommand(SimpleItemId, quantity: 2)));
 
-        Assert.Equal("已送出 1 項，共 2 份，請到 iPad 按「確認訂單」出單。", controller.TempData["Success"]);
+        Assert.Equal("已送出 2 份，請到 iPad 按「確認訂單」出單。", controller.TempData["Success"]);
         Assert.Null(controller.TempData["AutoPrint"]);
         Assert.False(Assert.Single(_host.LoadOrder(orderId).Items).IsPrinted);
     }
@@ -423,6 +423,28 @@ public sealed class OrderControllerTests : IDisposable
         Assert.Equal(2, model.PendingPrintCounts[pendingId]);
         Assert.False(model.PendingPrintCounts.ContainsKey(printedId));
         Assert.False(model.PendingPrintCounts.ContainsKey(voidedId));
+    }
+
+    [Fact]
+    public async Task Index_PendingPrintCountIsTotalServings()
+    {
+        // 客人以畫記寫份數（v24），店員對單看總份數：滷肉飯 x5 + 1 份 = 6 份
+        var orderId = _host.SeedOrder(OrderStatus.Open, Item(quantity: 5), Item(), Item(quantity: 3, isPrinted: true));
+
+        var model = await IndexAsync();
+
+        Assert.Equal(6, model.PendingPrintCounts[orderId]);
+    }
+
+    [Fact]
+    public async Task AddItems_SuccessMessageShowsTotalServings()
+    {
+        var orderId = _host.SeedOrder();
+        var controller = _host.CreateController();
+
+        await controller.AddItems(orderId, Batch(AddCommand(SimpleItemId, quantity: 5), AddCommand(SimpleItemId)));
+
+        Assert.Equal("已送出 6 份。", controller.TempData["Success"]);
     }
 
     [Fact]
@@ -466,7 +488,7 @@ public sealed class OrderControllerTests : IDisposable
         await controller.AddItems(orderId, Batch(AddCommand(SimpleItemId), AddCommand(SimpleItemId)));
 
         Assert.Equal(OrderLimits.MaxPendingItems - 1, _host.LoadOrder(orderId).Items.Count);
-        Assert.Contains("待出單最多 20 項", (string?)controller.TempData["Error"]);
+        Assert.Contains("待出單最多 20 種品項", (string?)controller.TempData["Error"]);
     }
 
     [Fact]
@@ -782,7 +804,7 @@ public sealed class OrderControllerTests : IDisposable
         await controller.Checkout(orderId, 500m);
 
         Assert.Equal(OrderStatus.Open, _host.LoadOrder(orderId).Status);
-        Assert.Equal("尚有 1 項未出單，請先確認訂單或取消這些品項。", controller.TempData["Error"]);
+        Assert.Equal("尚有 1 份未出單，請先確認訂單或取消這些品項。", controller.TempData["Error"]);
     }
 
     [Theory]
