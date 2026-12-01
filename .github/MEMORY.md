@@ -51,6 +51,7 @@
   - 2026-12-01 iPad 觸控優化第一批（v25，`docs/prd/v25.md`）：訂單列表整列可點、全站按鈕／輸入框 44px、選單 992px 以下收合。本機 Chrome 實測通過，2026-12-01 已部署，**尚待店內 iPad 實測**。**第二批**已做成 v26（見下一條）；**第三批**手機點餐底部固定送出列待實機確認。
   - 2026-12-01 iPad 觸控優化第二批、點餐卡片連點加量（v26，`docs/prd/v26.md`）：管理頁整列點擊、支出／訂位／備註選項刪除移到編輯頁、菜單下架留列表、全站 44px、點餐卡片移除 −／＋ 改連點加量。本機 Chrome 實測通過，2026-12-01 已部署，**尚待店內 iPad 實測**。
   - 2026-12-01 資安修復（v27，`docs/prd/v27.md`）：安全標頭（含 CSP、HSTS 1 年並修正 HSTS 未送出）、容器改非 root（部署需一次性 chown 金鑰 volume）、備份腳本密碼不上指令列並 gzip 壓縮。agent 在獨立 worktree 完成，本機預演部署與 Chrome 實測通過；出單頁須於 iPad 實測。
+  - 2026-12-01 升級 .NET 10（v28，`docs/prd/v28.md`）：執行環境 .NET 10 LTS、EF Core 維持 9（Pomelo 尚無 EF Core 10 版本，待觀察）。與 v27 同一次部署。
   - **待使用者回覆**：支出「分月份」是指查詢或輸入（使用者晚上問店長）；支出篩選建議（本週／本月／上月快速按鈕、預設本月、分類小計）。正式資料複製到本機當測試資料（建議去識別化：訂位姓名電話、員工密碼）待決定。
   - **待討論**：點餐入口（登入後直接進訂單列表、首頁放內用／外帶按鈕），使用者 2026-11-30 表示稍後再討論。
   - **使用者確認（2026-11-30）**：目前只收現金、無多元支付安排；不需開發票；暫不請員工。尖峰時點餐來不及（現況：客人手寫點單、店員事後補打進系統），為下一階段優先優化目標；報表維度可一併規劃。
@@ -143,11 +144,30 @@
 ### 環境備註
 
 - 新電腦：`git clone` → `docker compose up -d --build` → `sh scripts/dev-data/import-menu-seed.sh`（匯入測試菜單）。開發帳號 admin / 123。
-- 本機若只有舊版 .NET SDK（Mac 那台為 7.0），可用 Docker 執行建置與測試：`docker run --rm -v "$PWD":/src -w /src mcr.microsoft.com/dotnet/sdk:9.0 dotnet test tests/ManTingEats.Tests`
+- 本機若只有舊版 .NET SDK（Mac 那台為 7.0），可用 Docker 執行建置與測試：`docker run --rm -v "$PWD":/src -w /src mcr.microsoft.com/dotnet/sdk:10.0 dotnet test tests/ManTingEats.Tests`
 - 開發用 `docker-compose.yml` 未保存 DataProtection 金鑰（正式環境 `docker-compose.prod.yml` 有掛 volume）：每次重建 web 容器，已登入的瀏覽器會被登出，舊頁面送出表單會出現 Anti-Forgery 驗證失敗（400），重新整理／重新登入即可。
 - 2026-10-07 起 db 有健康檢查、web 會等 db 就緒才啟動，不再需要手動 `docker compose restart web`。
 - 若本機已裝 MySQL 佔用 3306（Mac 那台即是），需先到「系統設定 → MySQL」停用，否則 db 容器無法啟動。
 - GitHub repo 為**公開**，不得 commit 真實資料或機密。
+
+---
+
+### [2026-12-01] 升級 .NET 10（v28）
+
+**變更內容**
+
+- 網站與測試專案 `net10.0`；Docker `sdk:10.0`／`aspnet:10.0`（Ubuntu 24.04，原 Debian 12）。
+- EF Core 維持 9（9.0.0 → 9.0.23）：Pomelo 最新 9.0.0、無 EF Core 10 版本。直接參考 `MySqlConnector` 2.6.2 覆蓋有已知弱點的 2.4.0。
+- `Program.cs`：`KnownNetworks` → `KnownIPNetworks`（.NET 10 改名）。README、BRIEFING、維運手冊版本號。`docs/prd/v28.md`。
+
+**決策原因**
+
+- .NET 9（STS）支援於 2026-11 結束（依既有認知，未查證官網），網站伺服器須在受支援版本；.NET 10 LTS 支援至 2028-11。EF Core 9／Pomelo 9 亦已停止支援，風險較低，待 Pomelo 推出 EF Core 10 版本或另評估 Oracle 官方驅動。
+
+**驗證結果**
+
+- `dotnet build` 0 警告 0 錯誤（MySqlConnector 弱點警告消失）；`dotnet test` 252 項通過（net10.0）。
+- 本機 Docker：ASP.NET Core 10.0.15、uid 1654、時區 CST 正確、金鑰未變、未被登出、日誌無錯誤。16 個頁面（含查詢分頁、日結明細、報表）正常；11 月總營業額 $62,415 與 SQL 直接計算一致；點餐頁互動正常、主控台無錯誤。
 
 ---
 

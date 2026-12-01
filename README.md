@@ -4,7 +4,7 @@
 
 ## 技術棧
 
-- ASP.NET Core 9.0 (MVC)
+- ASP.NET Core 10.0 (MVC)；EF Core 9（Pomelo MySQL 驅動尚未支援 EF Core 10）
 - MySQL 8.0（透過 Docker Compose 提供）
 - Docker / Docker Compose
 

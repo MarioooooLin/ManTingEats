@@ -77,7 +77,7 @@ cd /opt/mantingeats && docker compose -f docker-compose.prod.yml ps && ls -lht b
    git pull && docker compose -f docker-compose.prod.yml build --pull web && docker compose -f docker-compose.prod.yml up -d
    ```
 
-   `build --pull`：建置網站映像前重新下載基底映像（`aspnet:9.0`、`sdk:9.0`）的最新修補版；只用 `up -d --build` 會沿用主機上已下載的舊基底映像，拿不到安全修補。資料庫與 Caddy 映像不在此更新，避免一起變動。
+   `build --pull`：建置網站映像前重新下載基底映像（`aspnet:10.0`、`sdk:10.0`）的最新修補版；只用 `up -d --build` 會沿用主機上已下載的舊基底映像，拿不到安全修補。資料庫與 Caddy 映像不在此更新，避免一起變動。
 
 4. 確認：`docker compose -f docker-compose.prod.yml ps` 三個服務都是 `Up`，再用瀏覽器登入看看。
 

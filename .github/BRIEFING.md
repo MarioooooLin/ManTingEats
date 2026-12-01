@@ -16,7 +16,7 @@
 
 | 項目     | 內容                                                                                                                                       |
 | -------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| 框架     | ASP.NET Core 9.0 (MVC)                                                                                                                     |
+| 框架     | ASP.NET Core 10.0 (MVC)；EF Core 維持 9（Pomelo MySQL 驅動尚未支援 EF Core 10，2026-12）                                                 |
 | 資料庫   | MySQL 8.0（Docker Compose 提供）                                                                                                           |
 | ORM      | **EF Core**（Pomelo.EntityFrameworkCore.MySql provider），詳見 [docs/adr/20260916-orm-selection.md](../docs/adr/20260916-orm-selection.md) |
 | 容器化   | Docker / Docker Compose                                                                                                                    |
