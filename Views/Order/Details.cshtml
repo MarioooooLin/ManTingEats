@@ -266,33 +266,29 @@
                     <input type="hidden" id="customizeMenuItemId" />
 
                     <div class="flex-grow-1" style="overflow-y: auto;">
-                        @* 客製化品項可點多份（v10），辣度、加料、備註套用到每一份；設定不同時分成清單中的不同列 *@
-                        <div class="mb-3">
-                            <label class="form-label">份數</label>
-                            <div class="qty-stepper">
-                                <button type="button" class="btn btn-outline-secondary qty-btn" data-step="-1">−</button>
-                                <input type="number" name="Quantity" id="customizeQuantity" value="1" min="1" max="@ManTingEats.Models.Commands.OrderLimits.MaxQuantity" step="1" required class="form-control" />
-                                <button type="button" class="btn btn-outline-secondary qty-btn" data-step="1">+</button>
-                            </div>
-                            <div class="form-text">以下辣度、加料、備註會套用到每一份；加料數量為每份的量。</div>
-                        </div>
-
+                        @* 辣度與份數區隔（v32）：兩者都是大數字按鈕，店員常把辣度看成份數；
+                           辣度改紅色系並標示辣椒與刻度意義，份數移到最下方「加入清單」上方並加上「份」 *@
                         <div class="mb-3" id="spiceSection">
-                            <label class="form-label">辣度</label>
-                            <div class="btn-group w-100 spice-btn-group" role="group">
+                            <label class="form-label spice-label">🌶️ 辣度 <span class="small text-muted fw-normal">（1 不辣 → 7 最辣）</span></label>
+                            <div class="btn-group w-100 spice-btn-group" role="group" aria-label="辣度">
                                 @for (var level = ManTingEats.Models.Commands.OrderLimits.MinSpiceLevel; level <= ManTingEats.Models.Commands.OrderLimits.MaxSpiceLevel; level++)
                                 {
                                     var inputId = $"spice-{level}";
                                     <input type="radio" class="btn-check" name="SpiceLevel" id="@inputId" value="@level" autocomplete="off" @(level == ManTingEats.Models.Commands.OrderLimits.DefaultSpiceLevel ? "checked" : "") />
-                                    <label class="btn btn-outline-secondary spice-btn" for="@inputId">@level</label>
+                                    <label class="btn btn-outline-danger spice-btn" for="@inputId">@level</label>
                                 }
                             </div>
                         </div>
 
                         <div class="mb-3" id="addOnsSection">
-                            <label class="form-label">加料</label>
+                            @* 加料預設收合（v32）：大部分品項不加料，收起來面板短很多；收起時仍顯示已選的加料，不會漏看 *@
+                            <button type="button" class="addons-toggle" id="addOnsToggle" aria-expanded="false" aria-controls="addOnsList">
+                                <span class="fw-bold">加料</span>
+                                <span class="addons-summary" id="addOnsSummary">未選</span>
+                                <span class="addons-chevron" aria-hidden="true">▸</span>
+                            </button>
                             @* 不再限制加料區高度（v20）：小框內捲動在 iPad 上不好滑，改由整個面板一起捲動 *@
-                            <div>
+                            <div id="addOnsList" class="mt-2" hidden>
                                 @foreach (var addOn in Model.ActiveAddOns)
                                 {
                                     <div class="d-flex align-items-center justify-content-between addon-row">
@@ -321,12 +317,25 @@
                             <div id="customizeQuickNotes" class="mb-2"></div>
                             <input type="text" name="Note" maxlength="100" class="form-control" />
                         </div>
+
+                        <div class="form-text mb-2">辣度、加料、備註會套用到每一份；加料數量為每份的量。</div>
                     </div>
 
+                    @* 份數放在固定的底部列、緊鄰「加入清單」（v32）：不會被加料清單擠到畫面外，也和上方辣度分開；
+                       客製化品項可點多份（v10），設定不同時分成清單中的不同列 *@
                     <div class="offcanvas-sticky-footer">
                         <div>
                             <div class="text-muted small">小計</div>
                             <div class="fs-4 fw-bold text-brand">$<span id="customizeSubtotal">0</span></div>
+                        </div>
+                        <div class="customize-quantity">
+                            <label class="text-muted small d-block" for="customizeQuantity">份數</label>
+                            <div class="qty-stepper align-items-center">
+                                <button type="button" class="btn btn-outline-secondary qty-btn" data-step="-1" aria-label="減少份數">−</button>
+                                <input type="number" name="Quantity" id="customizeQuantity" value="1" min="1" max="@ManTingEats.Models.Commands.OrderLimits.MaxQuantity" step="1" required class="form-control" />
+                                <button type="button" class="btn btn-outline-secondary qty-btn" data-step="1" aria-label="增加份數">+</button>
+                                <span class="qty-unit">份</span>
+                            </div>
                         </div>
                         <button type="submit" class="btn btn-primary btn-lg btn-touch flex-grow-1">加入清單</button>
                     </div>
@@ -963,6 +972,7 @@
                         cb.closest('.addon-row').querySelector('.addon-qty-stepper').style.display = 'none';
                         cb.closest('.addon-row').querySelector('.addon-qty-input').value = 1;
                     });
+                    setAddOnsExpanded(false);   // 每次開新品項都從收合開始（v32）
                     var firstSpice = form.querySelector('input[name="SpiceLevel"][value="@ManTingEats.Models.Commands.OrderLimits.DefaultSpiceLevel"]');
                     if (firstSpice) { firstSpice.checked = true; }
                     document.getElementById('customizeQuantity').value = 1;
@@ -1004,6 +1014,30 @@
                 input.value = Math.min(parseInt(input.max, 10) || 99, Math.max(1, next));
                 updateCustomizeSubtotalFromForm();
             });
+        });
+
+        // 加料收合（v32）：點標題列展開／收起；摘要列出已選加料與每份數量
+        function setAddOnsExpanded(expanded) {
+            var toggle = document.getElementById('addOnsToggle');
+            if (!toggle) { return; }
+            toggle.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+            toggle.querySelector('.addons-chevron').textContent = expanded ? '▾' : '▸';
+            document.getElementById('addOnsList').hidden = !expanded;
+        }
+
+        function refreshAddOnsSummary() {
+            var summary = document.getElementById('addOnsSummary');
+            if (!summary) { return; }
+            var picked = Array.prototype.map.call(document.querySelectorAll('.addon-checkbox:checked'), function (cb) {
+                return cb.dataset.addonName + ' x' + (cb.closest('.addon-row').querySelector('.addon-qty-input').value || '1');
+            });
+            summary.textContent = picked.length === 0 ? '未選' : picked.join('、');
+            summary.classList.toggle('has-addons', picked.length > 0);
+        }
+
+        var addOnsToggle = document.getElementById('addOnsToggle');
+        if (addOnsToggle) addOnsToggle.addEventListener('click', function () {
+            setAddOnsExpanded(this.getAttribute('aria-expanded') !== 'true');
         });
 
         document.querySelectorAll('.addon-checkbox').forEach(function (cb) {
@@ -1051,6 +1085,8 @@
             });
             var servings = parseInt(document.getElementById('customizeQuantity').value || '1', 10) || 1;
             document.getElementById('customizeSubtotal').textContent = (perServing * servings).toFixed(0);
+            // 小計會在勾選、改加料數量、開新品項時重算，摘要跟著更新即可涵蓋所有情況
+            refreshAddOnsSummary();
         }
 
         // 客製化面板「加入清單」：設定（辣度、加料、備註）完全相同的合併份數，否則另起一列

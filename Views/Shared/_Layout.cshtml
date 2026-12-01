@@ -42,9 +42,6 @@
                                 </li>
                             }
                             <li class="nav-item">
-                                <a class="nav-link text-dark @(currentController == "Reservation" ? "active" : "")" asp-area="" asp-controller="Reservation" asp-action="Index">訂位記錄</a>
-                            </li>
-                            <li class="nav-item">
                                 <a class="nav-link text-dark @(currentController == "DailyClosing" ? "active" : "")" asp-area="" asp-controller="DailyClosing" asp-action="Index">日結</a>
                             </li>
                             @if (isManager)
@@ -59,6 +56,10 @@
                                     <a class="nav-link text-dark @(currentController == "Employee" ? "active" : "")" asp-area="" asp-controller="Employee" asp-action="Index">帳號管理</a>
                                 </li>
                             }
+                            @* 訂位目前很少用（v32），排在最後；員工也看得到，故放在店長限定區塊之外 *@
+                            <li class="nav-item">
+                                <a class="nav-link text-dark @(currentController == "Reservation" ? "active" : "")" asp-area="" asp-controller="Reservation" asp-action="Index">訂位記錄</a>
+                            </li>
                         }
                     </ul>
                     <ul class="navbar-nav">

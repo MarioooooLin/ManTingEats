@@ -344,10 +344,36 @@ body {
   font-weight: 600;
 }
 
+/* 辣度用紅色系（v32），與份數（灰色）及品牌橘色區隔，避免把辣度看成份數 */
 .spice-btn-group .btn-check:checked + .spice-btn {
-  background: var(--brand-primary);
-  border-color: var(--brand-primary);
+  background: var(--bs-danger);
+  border-color: var(--bs-danger);
   color: #fff;
+}
+
+.spice-label {
+  color: var(--bs-danger-text-emphasis);
+}
+
+/* 客製化面板的份數（v32）：在底部固定列、「加入清單」左邊，加上「份」單位；
+   面板寬 480px 要放下小計、份數、加入清單，按鈕與數字框縮窄但仍維持 48×56px 觸控範圍 */
+.customize-quantity .qty-stepper {
+  gap: .25rem;
+}
+
+.customize-quantity .qty-btn {
+  width: 48px;
+}
+
+.customize-quantity input {
+  width: 3rem;
+  padding-left: .25rem;
+  padding-right: .25rem;
+}
+
+.customize-quantity .qty-unit {
+  font-size: 1.15rem;
+  font-weight: 700;
 }
 
 /* 客製化點餐：加料勾選列（選中時整列變色，比單靠 checkbox 更易辨識） */
@@ -818,5 +844,35 @@ tr.row-link > td {
 .item-ranking-chevron {
   display: inline-block;
   width: 1rem;
+  color: var(--brand-primary-darker);
+}
+
+/* 客製化面板加料收合（v32）：標題列整列可點，收起時顯示已選加料摘要 */
+.addons-toggle {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  width: 100%;
+  min-height: 52px;
+  padding: .5rem .75rem;
+  border: 1px solid var(--bs-border-color);
+  border-radius: var(--surface-radius);
+  background: #fff;
+  color: inherit;
+  text-align: left;
+}
+
+.addons-summary {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--bs-secondary-color);
+}
+
+.addons-summary.has-addons {
+  color: var(--brand-primary-darker);
+  font-weight: 600;
+}
+
+.addons-chevron {
   color: var(--brand-primary-darker);
 }
