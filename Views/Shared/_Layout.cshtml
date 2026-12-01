@@ -9,6 +9,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>@ViewData["Title"] - ManTingEats</title>
+    @* 網站圖示（v34）：取代範本預設圖示；iPad「加入主畫面」用 apple-touch-icon（Safari 不讀 SVG 主畫面圖示）。加版本參數避免瀏覽器沿用快取的舊圖示 *@
+    <link rel="icon" href="~/favicon.ico" sizes="48x48" asp-append-version="true" />
+    <link rel="icon" href="~/favicon.svg" type="image/svg+xml" asp-append-version="true" />
+    <link rel="apple-touch-icon" href="~/apple-touch-icon.png" asp-append-version="true" />
     <script type="importmap"></script>
     <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
     <link rel="stylesheet" href="~/lib/flatpickr/dist/flatpickr.min.css" />
