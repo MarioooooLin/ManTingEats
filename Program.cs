@@ -66,6 +66,7 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         };
     });
 builder.Services.AddAuthorization();
+builder.Services.AddSecurityHeaders();
 
 // 登入端點依來源 IP 限流，防止換帳號大小寫或多帳號輪流嘗試的暴力破解
 builder.Services.AddRateLimiter(options =>
@@ -99,15 +100,8 @@ using (var scope = app.Services.CreateScope())
     await DbSeeder.SeedManagerAsync(db, hasher, app.Configuration);
 }
 
-// Configure the HTTP request pipeline.
-if (!app.Environment.IsDevelopment())
-{
-    app.UseExceptionHandler("/Home/Error");
-    // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
-    app.UseHsts();
-}
-
 // 反向代理（Caddy）終止 TLS 後以 HTTP 轉發，需信任其 X-Forwarded-* 標頭才能正確判斷原始 scheme
+// 必須放在管線最前面：UseHsts 只對 HTTPS 請求加標頭，若排在此之後會把 Caddy 轉來的請求當成 HTTP，HSTS 永遠不會送出
 var forwardedHeadersOptions = new ForwardedHeadersOptions
 {
     ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
@@ -116,6 +110,17 @@ var forwardedHeadersOptions = new ForwardedHeadersOptions
 forwardedHeadersOptions.KnownNetworks.Clear();
 forwardedHeadersOptions.KnownProxies.Clear();
 app.UseForwardedHeaders(forwardedHeadersOptions);
+
+// Configure the HTTP request pipeline.
+if (!app.Environment.IsDevelopment())
+{
+    app.UseExceptionHandler("/Home/Error");
+    // 有效期限見 SecurityHeaders.HstsMaxAge（1 年）
+    app.UseHsts();
+}
+
+// 需在 UseExceptionHandler 之後：錯誤頁重新執行管線時才會再補上安全標頭
+app.UseSecurityHeaders();
 
 app.UseHttpsRedirection();
 

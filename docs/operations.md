@@ -18,7 +18,7 @@ ssh root@主機IP
 
 | 項目 | 運作方式 |
 |---|---|
-| 資料庫備份 | 每天 **08:00** 由 crontab 執行 `scripts/backup-db.sh`，檔案在 `backups/`，保留 7 天，紀錄寫入 `backups/backup.log` |
+| 資料庫備份 | 每天 **08:00** 由 crontab 執行 `scripts/backup-db.sh`，檔案為 gzip 壓縮的 `backups/*.sql.gz`（權限 600，只有 root 可讀），保留 7 天，紀錄寫入 `backups/backup.log` |
 | 整台主機備份 | Vultr 自動備份（Auto Backups） |
 | HTTPS 憑證 | Caddy 於到期前自動續約 |
 | 服務自動重啟 | 三個服務皆為 `restart: unless-stopped`，程式當掉或主機重開機後自動恢復；web 會等 db 健康檢查通過才啟動 |
@@ -30,7 +30,7 @@ ssh root@主機IP
 ## 二、每週檢查（約 5 分鐘）
 
 ```sh
-cd /opt/mantingeats && docker compose -f docker-compose.prod.yml ps && ls -lht backups/*.sql | head -3 && df -h / && free -h
+cd /opt/mantingeats && docker compose -f docker-compose.prod.yml ps && ls -lht backups/*.sql.gz | head -3 && df -h / && free -h
 ```
 
 | # | 看什麼 | ✅ 正常 | ⚠️ 異常時 |
@@ -74,8 +74,10 @@ cd /opt/mantingeats && docker compose -f docker-compose.prod.yml ps && ls -lht b
 3. 拉取新版並重建（約中斷 10～60 秒；資料存在 Docker volume，不受影響；資料庫 Migration 啟動時自動套用）：
 
    ```sh
-   git pull && docker compose -f docker-compose.prod.yml up -d --build
+   git pull && docker compose -f docker-compose.prod.yml build --pull web && docker compose -f docker-compose.prod.yml up -d
    ```
+
+   `build --pull`：建置網站映像前重新下載基底映像（`aspnet:9.0`、`sdk:9.0`）的最新修補版；只用 `up -d --build` 會沿用主機上已下載的舊基底映像，拿不到安全修補。資料庫與 Caddy 映像不在此更新，避免一起變動。
 
 4. 確認：`docker compose -f docker-compose.prod.yml ps` 三個服務都是 `Up`，再用瀏覽器登入看看。
 
@@ -99,15 +101,13 @@ docker compose -f docker-compose.prod.yml logs web --tail 50
 ```sh
 cd /opt/mantingeats
 sh scripts/backup-db.sh                       # 先備份目前狀態，還原錯了還能回來
-ls -lht backups/*.sql | head                  # 選定要還原的備份檔
+ls -lht backups/*.sql.gz | head               # 選定要還原的備份檔
 docker compose -f docker-compose.prod.yml stop web
-set -a && . ./.env && set +a
-docker compose -f docker-compose.prod.yml exec -T db mysql -uroot -p"$DB_ROOT_PASSWORD" ManTingEatsDb < backups/要還原的檔名.sql
+gunzip -c backups/要還原的檔名.sql.gz | docker compose -f docker-compose.prod.yml exec -T db sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot ManTingEatsDb'
 docker compose -f docker-compose.prod.yml start web
-unset DB_ROOT_PASSWORD DB_APP_PASSWORD SEED_ADMIN_PASSWORD
 ```
 
-備份檔由 `mysqldump` 產生，內含 `DROP TABLE IF EXISTS`，匯入時會整批取代各資料表。
+備份檔由 `mysqldump` 產生，內含 `DROP TABLE IF EXISTS`，匯入時會整批取代各資料表。密碼取自 db 容器內的環境變數（單引號內在容器裡才展開），不需載入 `.env`，也不會出現在主機的指令列。2026-12 以前的舊備份是未壓縮的 `.sql`，還原時把 `gunzip -c 檔名.sql.gz` 換成 `cat 檔名.sql`。
 
 ### 整台主機壞掉
 
@@ -121,23 +121,22 @@ unset DB_ROOT_PASSWORD DB_APP_PASSWORD SEED_ADMIN_PASSWORD
 
 ```sh
 # ① 先做一份最新備份
-cd /opt/mantingeats && sh scripts/backup-db.sh && LATEST=$(ls -t backups/*.sql | head -1) && ls -lh "$LATEST"
+cd /opt/mantingeats && sh scripts/backup-db.sh && LATEST=$(ls -t backups/*.sql.gz | head -1) && ls -lh "$LATEST"
 
 # ② 開臨時 MySQL，等待就緒（約 10～30 秒）
 docker run -d --name restore-test -e MYSQL_ROOT_PASSWORD=restoretest -e MYSQL_DATABASE=ManTingEatsDb mysql:8.0 && until docker logs restore-test 2>&1 | grep -q "ready for connections.*port: 3306"; do sleep 2; done && echo "臨時 MySQL 已就緒"
 
 # ③ 還原備份
-docker exec -i restore-test mysql -uroot -prestoretest ManTingEatsDb < "$LATEST" && echo "還原完成"
+gunzip -c "$LATEST" | docker exec -i restore-test mysql -uroot -prestoretest ManTingEatsDb && echo "還原完成"
 
 # ④ 比對筆數（左：正式，右：還原）
-set -a && . ./.env && set +a
 Q="SELECT 'Orders',COUNT(*) FROM Orders UNION ALL SELECT 'OrderItems',COUNT(*) FROM OrderItems UNION ALL SELECT 'OrderItemAddOns',COUNT(*) FROM OrderItemAddOns UNION ALL SELECT 'MenuItems',COUNT(*) FROM MenuItems UNION ALL SELECT 'AddOns',COUNT(*) FROM AddOns UNION ALL SELECT 'Employees',COUNT(*) FROM Employees UNION ALL SELECT 'Reservations',COUNT(*) FROM Reservations UNION ALL SELECT 'Expenses',COUNT(*) FROM Expenses UNION ALL SELECT 'Migrations',COUNT(*) FROM __EFMigrationsHistory"
-docker compose -f docker-compose.prod.yml exec -T db mysql -uroot -p"$DB_ROOT_PASSWORD" ManTingEatsDb -N -e "$Q" 2>/dev/null > /tmp/a.txt
+docker compose -f docker-compose.prod.yml exec -T -e Q="$Q" db sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot ManTingEatsDb -N -e "$Q"' 2>/dev/null > /tmp/a.txt
 docker exec restore-test mysql -uroot -prestoretest ManTingEatsDb -N -e "$Q" 2>/dev/null > /tmp/b.txt
 paste /tmp/a.txt /tmp/b.txt && diff -q /tmp/a.txt /tmp/b.txt && echo "✅ 一致"
 
 # ⑤ 收拾
-docker rm -fv restore-test && rm -f /tmp/a.txt /tmp/b.txt && unset DB_ROOT_PASSWORD DB_APP_PASSWORD SEED_ADMIN_PASSWORD
+docker rm -fv restore-test && rm -f /tmp/a.txt /tmp/b.txt
 ```
 
 每列左右筆數相同並顯示「✅ 一致」即通過。演練期間若有人使用系統，筆數差幾筆屬正常。

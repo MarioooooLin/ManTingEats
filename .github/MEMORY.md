@@ -50,7 +50,7 @@
   - 2026-12-01 點餐以總份數顯示、日結補填外送免填原因並修正錯誤訊息被捲出畫面（v24，`docs/prd/v24.md`）：本機 Chrome 實測通過，2026-12-01 已部署；**尚待店內實測**（份數對單、補填外送）。11-28 無日結紀錄，可補做。
   - 2026-12-01 iPad 觸控優化第一批（v25，`docs/prd/v25.md`）：訂單列表整列可點、全站按鈕／輸入框 44px、選單 992px 以下收合。本機 Chrome 實測通過，2026-12-01 已部署，**尚待店內 iPad 實測**。**第二批**已做成 v26（見下一條）；**第三批**手機點餐底部固定送出列待實機確認。
   - 2026-12-01 iPad 觸控優化第二批、點餐卡片連點加量（v26，`docs/prd/v26.md`）：管理頁整列點擊、支出／訂位／備註選項刪除移到編輯頁、菜單下架留列表、全站 44px、點餐卡片移除 −／＋ 改連點加量。本機 Chrome 實測通過，2026-12-01 已部署，**尚待店內 iPad 實測**。
-  - 資安修復（2026-12-01 進行中，由 agent 在獨立 worktree 處理弱掃中風險三項：安全標頭、容器非 root、備份腳本），完成後經使用者確認再合併部署。
+  - 2026-12-01 資安修復（v27，`docs/prd/v27.md`）：安全標頭（含 CSP、HSTS 1 年並修正 HSTS 未送出）、容器改非 root（部署需一次性 chown 金鑰 volume）、備份腳本密碼不上指令列並 gzip 壓縮。agent 在獨立 worktree 完成，本機預演部署與 Chrome 實測通過；出單頁須於 iPad 實測。
   - **待使用者回覆**：支出「分月份」是指查詢或輸入（使用者晚上問店長）；支出篩選建議（本週／本月／上月快速按鈕、預設本月、分類小計）。正式資料複製到本機當測試資料（建議去識別化：訂位姓名電話、員工密碼）待決定。
   - **待討論**：點餐入口（登入後直接進訂單列表、首頁放內用／外帶按鈕），使用者 2026-11-30 表示稍後再討論。
   - **使用者確認（2026-11-30）**：目前只收現金、無多元支付安排；不需開發票；暫不請員工。尖峰時點餐來不及（現況：客人手寫點單、店員事後補打進系統），為下一階段優先優化目標；報表維度可一併規劃。
@@ -148,6 +148,27 @@
 - 2026-10-07 起 db 有健康檢查、web 會等 db 就緒才啟動，不再需要手動 `docker compose restart web`。
 - 若本機已裝 MySQL 佔用 3306（Mac 那台即是），需先到「系統設定 → MySQL」停用，否則 db 容器無法啟動。
 - GitHub repo 為**公開**，不得 commit 真實資料或機密。
+
+---
+
+### [2026-12-01] 資安修復：安全標頭、容器非 root、備份腳本（v27）
+
+**變更內容**
+
+- `Services/SecurityHeaders.cs`（新增）＋`Program.cs`：nosniff、`Referrer-Policy: no-referrer`、`X-Frame-Options: DENY`、`Permissions-Policy`、CSP（`script-src`／`style-src` 暫留 `'unsafe-inline'`）；HSTS 1 年；轉送標頭中介軟體移到管線最前面（原順序使經 Caddy 的請求被當 HTTP，HSTS 從未送出）。
+- `Dockerfile`：`USER $APP_UID`（app，1654），`/app/keys` 交給 app。
+- `scripts/backup-db.sh`：容器內 `MYSQL_PWD`、網站帳號＋`--no-tablespaces --single-transaction`、`umask 077`＋gzip（`.sql.gz`）、清理涵蓋 `.sql`／`.sql.gz`；`docs/operations.md` 還原改 `gunzip -c`、更新程式改 `build --pull web`＋`up -d`。
+- 測試：`SecurityHeadersTests` 4 項。`docs/prd/v27.md`。
+
+**決策原因**
+
+- 2026-11-30 弱掃中風險三項（細節不入公開 repo）。使用者要求開 agent 修復；agent 在獨立 git worktree 作業、不 commit，經檢視後併入主程式。標頭放 ASP.NET 以便本機與測試一致。
+
+**驗證結果**
+
+- `dotnet test` 252 項通過；agent 另以拋棄式容器驗證非 root 映像、舊 volume chown 後可寫入、新備份腳本可匯出並還原（`.gz` 權限 600）。
+- 本機預演：`build --pull web` → 以 root `chown -R 1654:1654 /app/keys` → `up -d`；容器 uid 1654、金鑰檔同一把且擁有者 1654，Chrome 未被登出。
+- Chrome 實測 CSP：所有頁面帶新標頭；點餐頁（連點、客製化面板、結帳視窗與折扣）、日曆、刪除確認（inline onsubmit）、訂位日期時間、日結即時計算、報表／菜單／帳號頁皆正常，主控台無 CSP 或 JS 錯誤。出單頁以 iframe 測試時被新的防嵌入標頭擋下（證明防護有效），須於 iPad 實際出單確認。
 
 ---
 
