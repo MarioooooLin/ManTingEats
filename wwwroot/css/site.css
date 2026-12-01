@@ -778,6 +778,55 @@ tr.row-link > td {
   text-decoration: none;
 }
 
+/* ── 菜單管理品項篩選（v33）：分類按鈕與上方「品項／加料」分頁區隔，用圓角膠囊；手機上可橫向滑動 ── */
+.menu-item-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .75rem;
+  align-items: center;
+}
+
+.menu-filter-chips {
+  display: flex;
+  gap: .5rem;
+  overflow-x: auto;
+  max-width: 100%;
+  -webkit-overflow-scrolling: touch;
+}
+
+.menu-filter-chip {
+  min-height: 44px;
+  border-radius: 999px;
+  border: 1px solid var(--bs-border-color);
+  background: #fff;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.menu-filter-chip.active,
+.menu-filter-chip.active:hover {
+  background: var(--brand-primary-light);
+  border-color: var(--brand-primary);
+  color: var(--brand-primary-darker);
+}
+
+.menu-filter-count {
+  font-weight: 400;
+  color: var(--bs-secondary-color);
+  margin-left: .15rem;
+}
+
+.menu-item-search {
+  min-height: 44px;
+  flex: 1 1 14rem;
+  max-width: 22rem;
+}
+
+.menu-item-tags {
+  margin-top: .2rem;
+  line-height: 1;
+}
+
 /* 編輯頁最下方的刪除區：與儲存按鈕拉開距離，避免誤按 */
 .danger-zone {
   margin-top: 2rem;

@@ -15,7 +15,8 @@
 
 @{
     // 上架區與收合區共用同一份表格／卡片，欄位與按鈕不會不一致
-    async Task ItemTable(List<MenuItem> items)
+    // 上架區不顯示狀態欄（v33）：每列都是「上架中」，拿掉讓列表精簡；客製化標籤也改放品名下方
+    async Task ItemTable(List<MenuItem> items, bool showStatus)
     {
         <div class="card">
             <div class="table-responsive">
@@ -25,8 +26,10 @@
                         <th>分類</th>
                         <th>名稱</th>
                         <th class="text-end">售價</th>
-                        <th>客製化</th>
-                        <th>狀態</th>
+                        @if (showStatus)
+                        {
+                            <th>狀態</th>
+                        }
                         <th class="text-end">操作</th>
                     </tr>
                 </thead>
@@ -34,7 +37,9 @@
                     @foreach (var item in items)
                     {
                         @* 整列點擊進入編輯（v26）；品名保留連結給鍵盤與輔助工具，下架按鈕留在列表上方便營業中臨時下架 *@
-                        <tr class="row-link" data-href="@Url.Action("Edit", new { id = item.Id })">
+                        @* data-category／data-name 給上方分類篩選與搜尋使用（v33） *@
+                        <tr class="row-link" data-href="@Url.Action("Edit", new { id = item.Id })"
+                            data-category="@item.CategoryId" data-name="@item.Name">
                             <td>
                                 @item.Category.Name
                                 @if (!item.Category.IsActive)
@@ -42,23 +47,31 @@
                                     <span class="small text-muted">（已停用）</span>
                                 }
                             </td>
-                            <td><a asp-action="Edit" asp-route-id="@item.Id" class="row-link-title">@item.Name</a></td>
+                            <td>
+                                <a asp-action="Edit" asp-route-id="@item.Id" class="row-link-title">@item.Name</a>
+                                @if (item.SupportsAddOns || item.SupportsSpiceLevel)
+                                {
+                                    <div class="menu-item-tags">
+                                        @if (item.SupportsAddOns)
+                                        {
+                                            <span class="badge badge-soft-info me-1">可加料</span>
+                                        }
+                                        @if (item.SupportsSpiceLevel)
+                                        {
+                                            <span class="badge badge-soft-warning">可調辣</span>
+                                        }
+                                    </div>
+                                }
+                            </td>
                             <td class="text-end">$@item.Price.ToString("F0")</td>
-                            <td>
-                                @if (item.SupportsAddOns)
-                                {
-                                    <span class="badge badge-soft-info me-1">可加料</span>
-                                }
-                                @if (item.SupportsSpiceLevel)
-                                {
-                                    <span class="badge badge-soft-warning">可調辣</span>
-                                }
-                            </td>
-                            <td>
-                                <span class="badge @(item.IsActive ? "badge-soft-success" : "badge-soft-secondary")">
-                                    @(item.IsActive ? "上架中" : "已下架")
-                                </span>
-                            </td>
+                            @if (showStatus)
+                            {
+                                <td>
+                                    <span class="badge @(item.IsActive ? "badge-soft-success" : "badge-soft-secondary")">
+                                        @(item.IsActive ? "上架中" : "已下架")
+                                    </span>
+                                </td>
+                            }
                             <td class="text-end text-nowrap">
                                 <form asp-action="ToggleActive" asp-route-id="@item.Id" method="post" class="d-inline">
                                     <button type="submit" class="btn btn-sm @(item.IsActive ? "btn-outline-danger" : "btn-outline-success")">
@@ -261,9 +274,21 @@
         }
         else
         {
-            await ItemTable(activeItems);
+            @* 分類篩選＋搜尋（v33）：品項多時不用一路往下滑；只在前端切換顯示，下架區也一起套用 *@
+            <div class="menu-item-filter mb-3">
+                <div class="menu-filter-chips" role="group" aria-label="依分類篩選">
+                    <button type="button" class="btn menu-filter-chip active" data-filter-category="">全部 <span class="menu-filter-count">@activeItems.Count</span></button>
+                    @foreach (var group in activeItems.GroupBy(i => i.Category))
+                    {
+                        <button type="button" class="btn menu-filter-chip" data-filter-category="@group.Key.Id">@group.Key.Name <span class="menu-filter-count">@group.Count()</span></button>
+                    }
+                </div>
+                <input type="search" id="menuItemSearch" class="form-control menu-item-search" placeholder="🔍 搜尋品名（搜尋時不分分類）" autocomplete="off" aria-label="搜尋品名" />
+            </div>
+            await ItemTable(activeItems, showStatus: false);
+            <p class="text-muted mt-3" id="menuItemNoMatch" hidden>沒有符合的品項。</p>
         }
-        @{ await InactiveSection("inactive-items", "已下架品項", inactiveItems.Count, () => ItemTable(inactiveItems)); }
+        @{ await InactiveSection("inactive-items", "已下架品項", inactiveItems.Count, () => ItemTable(inactiveItems, showStatus: true)); }
     </div>
 
     <div class="tab-pane fade" id="tab-addons">
@@ -320,7 +345,47 @@
                 });
             });
 
-            const hashPill = { '#addons': 'pill-addons', '#categories': 'pill-categories', '#notes': 'pill-notes' }[location.hash];
+            // 品項分類篩選＋搜尋（v33）：記住選的分類（sessionStorage），編輯完導回列表仍停在同一分類；
+            // 搜尋時不分分類（店員不一定記得品項在哪一類），清空搜尋後回到原本選的分類
+            const chips = document.querySelectorAll('.menu-filter-chip');
+            const search = document.getElementById('menuItemSearch');
+            if (search) {
+                const storageKey = 'menu.itemCategory';
+                const rows = document.querySelectorAll('#tab-items tr[data-category]');
+                const noMatch = document.getElementById('menuItemNoMatch');
+                let category = '';
+                try { category = sessionStorage.getItem(storageKey) || ''; } catch { }
+                if (![...chips].some(c => c.dataset.filterCategory === category)) {
+                    category = '';
+                }
+
+                const apply = () => {
+                    const keyword = search.value.trim().toLowerCase();
+                    chips.forEach(c => c.classList.toggle('active', !keyword && c.dataset.filterCategory === category));
+                    let shownActive = 0;
+                    rows.forEach(row => {
+                        const show = keyword
+                            ? row.dataset.name.toLowerCase().includes(keyword)
+                            : !category || row.dataset.category === category;
+                        row.hidden = !show;
+                        if (show && !row.closest('#inactive-items')) {
+                            shownActive++;
+                        }
+                    });
+                    noMatch.hidden = shownActive > 0;
+                };
+
+                chips.forEach(chip => chip.addEventListener('click', () => {
+                    category = chip.dataset.filterCategory;
+                    search.value = '';
+                    try { sessionStorage.setItem(storageKey, category); } catch { }
+                    apply();
+                }));
+                search.addEventListener('input', apply);
+                apply();
+            }
+
+            const hashPill ={ '#addons': 'pill-addons', '#categories': 'pill-categories', '#notes': 'pill-notes' }[location.hash];
             if (hashPill) {
                 bootstrap.Tab.getOrCreateInstance(document.getElementById(hashPill)).show();
             }
