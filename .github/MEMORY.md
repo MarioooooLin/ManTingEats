@@ -54,7 +54,7 @@
   - 2026-12-01 升級 .NET 10（v28，`docs/prd/v28.md`）：執行環境 .NET 10 LTS、EF Core 維持 9（Pomelo 尚無 EF Core 10 版本，待觀察）。v27＋v28 於 2026-12-01 15:41 一起部署；**尚待 iPad 實際出單確認**（PassPRNT 開啟、回站標記已出單）及 iPad 是否保持登入（使用者表示目前沒有 iPad 可測）。
   - 2026-12-01 點餐右側清單排版（v29，`docs/prd/v29.md`）：每列固定兩行（品名／辣度・加料・備註）、備註改文字連結、份數組相連、小計對齊、✕ 淡灰。本機 Chrome 實測通過，2026-12-01 已部署；手機寬度與店內 iPad 尚未實機確認。
   - 2026-12-01 營收報表改善（v30，`docs/prd/v30.md`）：品項排行依分類分段（小計、占比）、排序切換、列出未售出上架品項、加料排行比照排序與占比、占比未滿 1% 顯示一位小數、篩選新增「上個月」。本機 Chrome 實測通過，2026-12-01 已部署。
-  - 2026-12-01 營收報表品項排行可摺疊（v31，`docs/prd/v31.md`）：預設全部收合、點分類列展開、全部展開／收合、`sessionStorage` 記住展開狀態；占比 0.96% 顯示「1%」。本機 Chrome 實測通過。
+  - 2026-12-01 營收報表品項排行可摺疊（v31，`docs/prd/v31.md`）：預設全部收合、點分類列展開、全部展開／收合、`sessionStorage` 記住展開狀態；占比 0.96% 顯示「1%」。本機 Chrome 實測通過，2026-12-01 已部署。
   - **待使用者回覆**：支出「分月份」是指查詢或輸入（使用者晚上問店長）；支出篩選建議（本週／本月／上月快速按鈕、預設本月、分類小計）。正式資料已於 2026-12-01 複製到本機並去識別化（`ManTingEatsDb_ProdCopy`）。
   - **待討論**：點餐入口（登入後直接進訂單列表、首頁放內用／外帶按鈕），使用者 2026-11-30 表示稍後再討論。
   - **使用者確認（2026-11-30）**：目前只收現金、無多元支付安排；不需開發票；暫不請員工。尖峰時點餐來不及（現況：客人手寫點單、店員事後補打進系統），為下一階段優先優化目標；報表維度可一併規劃。
@@ -98,6 +98,7 @@
   - 程式位於 `/opt/mantingeats`（`git clone`），`.env` 權限 600；兩組 DB 密碼以 `openssl rand -hex 16` 產生，**第一次啟動後不可再改**（MySQL 只在資料庫初始化時讀取）。網站帳密由使用者自行設定。
   - `docker compose -f docker-compose.prod.yml up -d --build` 後 web／db／caddy 皆 Up，Caddy 已取得 Let's Encrypt 憑證，網站可正常開啟。
   - 更新程式：`cd /opt/mantingeats && git pull && docker compose -f docker-compose.prod.yml up -d --build`（資料存於 Docker volume，Migration 啟動時自動套用）。更新前可先 `sh scripts/backup-db.sh` 手動備份；**挑打烊時段更新**（約中斷 10～60 秒）。
+  - 2026-12-01 17:01（剛開店；切換前再次確認未結帳訂單 0 張，只查筆數）更新至 `f08bff7`（v31 報表品項排行可摺疊，無 Migration）：更新前備份 `mantingeats_20261201_165948.sql.gz`；先 `build --pull web`（舊版持續服務）再 `up -d`；web 重啟次數 0、日誌無錯誤，HTTPS 登入頁 200，正式網站 `site.css` 含 `item-ranking-toggle`，確認新版生效。tag `v31`。
   - 2026-12-01 16:38（開店前；部署前確認未結帳訂單 0 張，只查筆數）更新至 `cb982a3`（v30 營收報表改善，無 Migration）：更新前備份 `mantingeats_20261201_163726.sql.gz`；`build --pull web`＋`up -d`；web 重啟次數 0、日誌無錯誤，HTTPS 登入頁 200、未登入進入報表導向登入，正式網站 `site.css` 含 `item-ranking-category`，確認新版生效。tag `v30`。
   - 2026-12-01 16:11（開店前；部署前確認未結帳訂單 0 張，只查筆數）更新至 `3b3f8dd`（v29 點餐右側清單排版，只改畫面）：更新前以新腳本備份 `mantingeats_20261201_161054.sql.gz`；依新程序 `build --pull web`＋`up -d`；web 重啟次數 0、日誌無錯誤，HTTPS 登入頁 200，正式網站 `site.css` 含 `cart-line-qty-value`，確認新版生效。tag `v29`。
   - 2026-12-01 15:41（開店前；部署前確認未結帳訂單 0 張，只查筆數）更新至 `d312de3`（v27 資安修復＋v28 .NET 10，無 Migration）：舊腳本備份 `mantingeats_20261201_153908.sql`；`git pull` 後以新腳本再備份 `mantingeats_20261201_153915.sql.gz`（權限 600、gzip 完整、12 張表）；`build --pull web`（約 2 分鐘）→ 以 root 一次性 `chown -R 1654:1654 /app/keys` → `up -d`。web 重啟次數 0、日誌無錯誤，容器 uid 1654、ASP.NET Core 10.0.15、時區 CST，金鑰仍為 10-06 建立的同一把（擁有者 1654）；HTTPS 登入頁 200，回應帶 CSP、HSTS `max-age=31536000`（先前正式環境未送出）、X-Frame-Options、Referrer-Policy、nosniff、Permissions-Policy。既有備份檔收緊為目錄 700、檔案 600。tag `v27`（`594caf0`）、`v28`（`d312de3`）。
