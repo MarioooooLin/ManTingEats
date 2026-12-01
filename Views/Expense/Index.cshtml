@@ -56,23 +56,17 @@ else
                     <th>分類</th>
                     <th class="text-end">金額</th>
                     <th>備註</th>
-                    <th class="text-end">操作</th>
                 </tr>
             </thead>
             <tbody>
                 @foreach (var expense in Model.Results.Items)
                 {
-                    <tr>
-                        <td>@expense.Date.ToString("yyyy-MM-dd")</td>
+                    @* 整列點擊進入編輯（v26）；刪除移到編輯頁，避免 iPad 上與編輯按鈕緊鄰而誤刪 *@
+                    <tr class="row-link" data-href="@Url.Action("Edit", new { id = expense.Id })">
+                        <td><a asp-action="Edit" asp-route-id="@expense.Id" class="row-link-title">@expense.Date.ToString("yyyy-MM-dd")</a></td>
                         <td>@expense.Category.ToDisplayText()</td>
                         <td class="text-end">$@expense.Amount.ToString("F0")</td>
                         <td>@expense.Note</td>
-                        <td class="text-end text-nowrap">
-                            <a asp-action="Edit" asp-route-id="@expense.Id" class="btn btn-sm btn-outline-secondary">編輯</a>
-                            <form asp-action="Delete" asp-route-id="@expense.Id" method="post" class="d-inline" onsubmit="return confirm('確定要刪除此筆支出記錄？此操作無法復原。');">
-                                <button type="submit" class="btn btn-sm btn-outline-danger">刪除</button>
-                            </form>
-                        </td>
                     </tr>
                 }
             </tbody>

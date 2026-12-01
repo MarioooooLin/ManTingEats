@@ -30,6 +30,11 @@
                     <button type="submit" class="btn btn-primary">儲存</button>
                     <a asp-action="Index" asp-fragment="notes" class="btn btn-outline-secondary">取消</a>
                 </form>
+                @* 刪除由列表移到編輯頁（v26）：iPad 上列表按鈕緊鄰容易誤刪；與儲存表單分開，放在最下方 *@
+                <form asp-action="DeleteQuickNote" asp-route-id="@Model.Id" method="post" class="danger-zone"
+                      onsubmit="return confirm('確定要刪除這個備註選項？已點的訂單不受影響。');">
+                    <button type="submit" class="btn btn-outline-danger">刪除此備註選項</button>
+                </form>
             </div>
         </div>
     </div>

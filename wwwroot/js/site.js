@@ -53,3 +53,13 @@
         });
     });
 })();
+
+// 整列（或整張卡片）可點（v25、v26）：有 data-href 的元素點任一處即前往該網址，
+// iPad 上不必瞄準小按鈕；點到其中的連結、按鈕或表單元件時交給它們自己處理
+document.addEventListener('click', function (event) {
+    var target = event.target.closest('[data-href]');
+    if (!target || event.target.closest('a, button, input, select, textarea, label, form')) {
+        return;
+    }
+    location.href = target.dataset.href;
+});

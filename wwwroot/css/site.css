@@ -487,21 +487,18 @@ body {
   border: 1px solid var(--bs-border-color);
 }
 
-/* 卡片下方的 −／+：欄寬有限，按鈕平分剩餘寬度、份數欄固定窄寬，高度維持 56px */
-.menu-item-stepper .qty-btn {
-  width: auto;
-  flex: 1 1 0;
-  min-width: 0;
+/* 一般品項連點加量時卡片閃一下（v26），確定每一下都有點到 */
+.menu-item-card.tap-flash {
+  animation: menu-item-tap .25s ease-out;
 }
 
-.menu-item-stepper span.form-control {
-  width: 2.75rem;
-  flex: 0 0 auto;
-  padding-left: .25rem;
-  padding-right: .25rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+@keyframes menu-item-tap {
+  0% { transform: scale(.96); background-color: var(--brand-primary); color: #fff; }
+  100% { transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu-item-card.tap-flash { animation: none; }
 }
 
 .cart-line .cart-line-remove {
@@ -681,4 +678,63 @@ tr.row-link {
 
 tr.row-link:active > td {
   background-color: var(--brand-primary-light);
+}
+
+/* ── iPad 觸控優化第二批（v26）── */
+/* 列表內的小按鈕（下架、停用、上移／下移、重設密碼等）同樣至少 44×44 */
+.btn-sm {
+  padding-top: .6875rem;
+  padding-bottom: .6875rem;
+  min-width: 44px;
+}
+
+/* 整列／整張卡片可點（data-href，見 site.js）：按下時變色給觸控回饋 */
+.row-link {
+  cursor: pointer;
+}
+
+.row-link:not(tr):active {
+  background-color: var(--brand-primary-light);
+}
+
+/* 可點的列至少 44px 高：拿掉操作按鈕的列表（支出、訂位、日結紀錄）列高原本只有約 41px */
+tr.row-link > td {
+  padding-top: .75rem;
+  padding-bottom: .75rem;
+}
+
+/* 列表上的名稱：保留連結（鍵盤與輔助工具），看起來是可點的標題 */
+.row-link-title {
+  font-weight: 600;
+  text-decoration: none;
+}
+
+/* 編輯頁最下方的刪除區：與儲存按鈕拉開距離，避免誤按 */
+.danger-zone {
+  margin-top: 2rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--bs-border-color);
+}
+
+/* 菜單新增／編輯的客製化開關：放大開關，整行（含文字）都能點 */
+.form-switch {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  min-height: 44px;
+  padding-left: 0;
+}
+
+.form-switch .form-check-input {
+  float: none;
+  width: 3rem;
+  height: 1.6rem;
+  margin: 0;
+  flex: 0 0 auto;
+}
+
+.form-switch .form-check-label {
+  flex: 1 1 auto;
+  padding: .5rem 0;
+  cursor: pointer;
 }

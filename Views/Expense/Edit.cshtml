@@ -48,6 +48,11 @@
                     <button type="submit" class="btn btn-primary">儲存</button>
                     <a asp-action="Index" class="btn btn-outline-secondary">取消</a>
                 </form>
+                @* 刪除由列表移到編輯頁（v26），與儲存表單分開放在最下方 *@
+                <form asp-action="Delete" asp-route-id="@Model.Id" method="post" class="danger-zone"
+                      onsubmit="return confirm('確定要刪除此筆支出記錄？此操作無法復原。');">
+                    <button type="submit" class="btn btn-outline-danger">刪除此筆支出</button>
+                </form>
             </div>
         </div>
     </div>

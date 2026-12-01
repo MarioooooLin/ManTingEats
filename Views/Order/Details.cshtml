@@ -118,19 +118,11 @@
                                                     @if (isCustomized)
                                                     {
                                                         <div class="small text-primary">可客製化</div>
-                                                        @* 客製化品項可能有多列不同設定，卡片只顯示清單中的總份數，調整在右側清單 *@
-                                                        <span class="badge rounded-pill bg-danger position-absolute top-0 end-0 m-1 fs-6 menu-item-badge" hidden></span>
                                                     }
+                                                    @* 左邊只負責加、右邊清單負責修改（v26）：一般品項連點即加量，卡片下方不再放 −／+；
+                                                       所有品項都以角標顯示清單中的總份數，減量或刪除在右側清單 *@
+                                                    <span class="badge rounded-pill bg-danger position-absolute top-0 end-0 m-1 fs-6 menu-item-badge" hidden></span>
                                                 </button>
-                                                @if (!isCustomized)
-                                                {
-                                                    @* 一般品項（v14）：點卡片 +1，份數直接在卡片上調整，即為清單中的份數 *@
-                                                    <div class="qty-stepper menu-item-stepper mt-1" hidden>
-                                                        <button type="button" class="btn btn-outline-secondary qty-btn cart-step" data-step="-1">−</button>
-                                                        <span class="form-control text-center menu-item-qty"></span>
-                                                        <button type="button" class="btn btn-outline-secondary qty-btn cart-step" data-step="1">+</button>
-                                                    </div>
-                                                }
                                             </div>
                                         }
                                     </div>
@@ -929,21 +921,14 @@
                 list.appendChild(row);
             });
 
-            // 卡片上的份數：一般品項顯示在卡片下方的 −／+，客製化品項以角標顯示總份數
+            // 卡片角標顯示清單中的總份數（v26 起一般品項也是）
             document.querySelectorAll('[data-menu-item-id]').forEach(function (col) {
                 var id = parseInt(col.dataset.menuItemId, 10);
                 var total = cart.filter(function (l) { return l.menuItemId === id; })
                     .reduce(function (sum, l) { return sum + l.quantity; }, 0);
-                var stepper = col.querySelector('.menu-item-stepper');
-                if (stepper) {
-                    stepper.hidden = total === 0;
-                    stepper.querySelector('.menu-item-qty').textContent = total;
-                }
                 var badge = col.querySelector('.menu-item-badge');
-                if (badge) {
-                    badge.hidden = total === 0;
-                    badge.textContent = total;
-                }
+                badge.hidden = total === 0;
+                badge.textContent = total;
                 col.querySelector('.menu-item-card').classList.toggle('in-cart', total > 0);
             });
 
@@ -996,7 +981,10 @@
                     panel.classList.toggle('offcanvas-bottom', !wide);
                     bootstrap.Offcanvas.getOrCreateInstance(panel).show();
                 } else {
-                    // 一般品項：點一下 = 清單中該品項 +1，不跳面板
+                    // 一般品項：點一下 = 清單中該品項 +1，不跳面板；卡片閃一下讓連點時確定有點到
+                    this.classList.remove('tap-flash');
+                    void this.offsetWidth;   // 重新觸發動畫（連點時每次都閃）
+                    this.classList.add('tap-flash');
                     var id = parseInt(this.dataset.id, 10);
                     var line = simpleLine(id);
                     if (line) {
@@ -1008,17 +996,6 @@
                         });
                         renderCart();
                     }
-                }
-            });
-        });
-
-        // 一般品項卡片下方的 −／+
-        document.querySelectorAll('.menu-item-stepper .cart-step').forEach(function (btn) {
-            btn.addEventListener('click', function () {
-                var id = parseInt(this.closest('[data-menu-item-id]').dataset.menuItemId, 10);
-                var line = simpleLine(id);
-                if (line) {
-                    changeQuantity(line, parseInt(this.dataset.step, 10));
                 }
             });
         });

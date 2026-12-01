@@ -29,7 +29,6 @@ else
                     <th class="text-end">實點</th>
                     <th>差額</th>
                     <th>日結人</th>
-                    <th class="text-end">操作</th>
                 </tr>
             </thead>
             <tbody>
@@ -37,8 +36,9 @@ else
                 {
                     var closing = row.Latest;
                     var differenceClass = closing.Difference < 0 ? "text-danger" : closing.Difference > 0 ? "text-warning" : "text-success";
-                    <tr>
-                        <td>@closing.BusinessDate.ToString("yyyy-MM-dd")</td>
+                    @* 整列點擊進入當日明細（v26） *@
+                    <tr class="row-link" data-href="@Url.Action("Details", new { date = closing.BusinessDate.ToString("yyyy-MM-dd") })">
+                        <td><a asp-action="Details" asp-route-date="@closing.BusinessDate.ToString("yyyy-MM-dd")" class="row-link-title">@closing.BusinessDate.ToString("yyyy-MM-dd")</a></td>
                         <td class="text-end">$@closing.Revenue.ToString("F0")</td>
                         <td class="text-end">$@closing.DeliverySales.ToString("F0")</td>
                         <td class="text-end">$@closing.ExpenseTotal.ToString("F0")</td>
@@ -51,9 +51,6 @@ else
                             {
                                 <span class="badge badge-soft-secondary">結 @row.ClosingCount 次</span>
                             }
-                        </td>
-                        <td class="text-end text-nowrap">
-                            <a asp-action="Details" asp-route-date="@closing.BusinessDate.ToString("yyyy-MM-dd")" class="btn btn-sm btn-outline-secondary">查看</a>
                         </td>
                     </tr>
                 }

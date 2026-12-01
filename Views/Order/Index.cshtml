@@ -167,16 +167,3 @@ else
         <partial name="_Pagination" model="Model.Results" />
     }
 }
-
-@section Scripts {
-    <script>
-        // 點列表任一處進入訂單；點到列內的連結或按鈕時交給它自己處理
-        document.addEventListener('click', function (event) {
-            var row = event.target.closest('tr.row-link');
-            if (!row || event.target.closest('a, button, input, select, label')) {
-                return;
-            }
-            location.href = row.dataset.href;
-        });
-    </script>
-}
