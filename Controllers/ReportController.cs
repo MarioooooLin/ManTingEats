@@ -19,7 +19,7 @@ public sealed class ReportController : Controller
         _db = db;
     }
 
-    public async Task<IActionResult> Index(DateTime? start, DateTime? end)
+    public async Task<IActionResult> Index(DateTime? start, DateTime? end, ItemSort sort = ItemSort.AmountDesc, ItemSort addOnSort = ItemSort.AmountDesc)
     {
         var startDate = (start ?? TaipeiTime.BusinessToday).Date;
         var endDate = (end ?? TaipeiTime.BusinessToday).Date;
@@ -57,23 +57,44 @@ public sealed class ReportController : Controller
             .OrderByDescending(c => c.Amount)
             .ToList();
 
+        // 依品項 ID 加總（同名品項不會被合併）；分類取品項目前所屬分類，品項換過分類時歷史銷售也算到新分類
+        var soldByItem = completedOrders
+            .SelectMany(o => o.Items)
+            .GroupBy(i => i.MenuItemId)
+            .ToDictionary(g => g.Key, g => (Quantity: g.Sum(i => i.Quantity), Amount: g.Sum(i => i.UnitPrice * i.Quantity)));
+
         var itemRanking = completedOrders
             .SelectMany(o => o.Items)
-            .GroupBy(i => i.MenuItem!.Name)
-            .Select(g => new MenuItemSales(g.Key, g.Sum(i => i.Quantity), g.Sum(i => i.UnitPrice * i.Quantity)))
+            .GroupBy(i => i.MenuItemId)
+            .Select(g => new MenuItemSales(g.First().MenuItem!.Name, soldByItem[g.Key].Quantity, soldByItem[g.Key].Amount))
             .OrderByDescending(i => i.Amount)
+            .ToList();
+
+        // 分類分段（v30）：期間內有賣出的品項（含已下架）＋未售出的上架品項，分類依店長設定的順序
+        var soldItemIds = soldByItem.Keys.ToList();
+        var rankedItems = await _db.MenuItems
+            .Include(m => m.Category)
+            .Where(m => m.IsActive || soldItemIds.Contains(m.Id))
+            .ToListAsync();
+        var itemRankingByCategory = rankedItems
+            .GroupBy(m => m.Category)
+            .OrderBy(g => g.Key.SortOrder).ThenBy(g => g.Key.Id)
+            .Select(g => new CategorySales(g.Key.Name, Sort(g.Select(m =>
+            {
+                var sold = soldByItem.GetValueOrDefault(m.Id);
+                return new MenuItemSales(m.Name, sold.Quantity, sold.Amount);
+            }), sort, i => i.Quantity, i => i.Amount, i => i.MenuItemName)))
             .ToList();
 
         // 加料以下單當下的名稱快照分組，加料日後改名或停用仍對得上歷史金額；
         // 加料數量為每份的量（v10），需乘以品項份數；金額算法與 OrderItem.AddOnsTotal 一致，
         // 品項與加料兩張排行相加、再減去折扣總額，才會等於總營收
-        var addOnRanking = completedOrders
+        var addOnRanking = Sort(completedOrders
             .SelectMany(o => o.Items)
             .SelectMany(i => i.AddOns.Select(a => (a.AddOnName, Quantity: a.Quantity * i.Quantity, a.UnitPrice)))
             .GroupBy(a => a.AddOnName)
-            .Select(g => new AddOnSales(g.Key, g.Sum(a => a.Quantity), g.Sum(a => a.UnitPrice * a.Quantity)))
-            .OrderByDescending(a => a.Amount)
-            .ToList();
+            .Select(g => new AddOnSales(g.Key, g.Sum(a => a.Quantity), g.Sum(a => a.UnitPrice * a.Quantity))),
+            addOnSort, a => a.Quantity, a => a.Amount, a => a.AddOnName);
 
         // 外送（v18）金流不經過本系統，數字來自日結時手動填寫；同一營業日重結多次時只取最後一筆（與日結紀錄相同）
         var latestClosings = await _db.DailyClosings
@@ -103,7 +124,19 @@ public sealed class ReportController : Controller
             UnclosedDayCount = unclosedDayCount,
             ChannelBreakdown = channelBreakdown,
             ItemRanking = itemRanking,
-            AddOnRanking = addOnRanking
+            AddOnRanking = addOnRanking,
+            ItemRankingByCategory = itemRankingByCategory,
+            ItemSort = sort,
+            AddOnSort = addOnSort
         });
     }
+
+    /// <summary>品項（分類段落內）與加料排行共用的排序；同值時依名稱，畫面順序才穩定。</summary>
+    private static List<T> Sort<T>(IEnumerable<T> rows, ItemSort sort, Func<T, int> quantity, Func<T, decimal> amount, Func<T, string> name) => (sort switch
+    {
+        ItemSort.AmountAsc => rows.OrderBy(amount),
+        ItemSort.QuantityDesc => rows.OrderByDescending(quantity),
+        ItemSort.QuantityAsc => rows.OrderBy(quantity),
+        _ => rows.OrderByDescending(amount)
+    }).ThenBy(name).ToList();
 }

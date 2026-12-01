@@ -5,6 +5,8 @@
     var today = ManTingEats.Services.TaipeiTime.BusinessToday;
     var weekStart = today.AddDays(-(int)today.DayOfWeek + (today.DayOfWeek == DayOfWeek.Sunday ? -6 : 1));
     var monthStart = new DateTime(today.Year, today.Month, 1);
+    var lastMonthStart = monthStart.AddMonths(-1);
+    var lastMonthEnd = monthStart.AddDays(-1);
 }
 
 <div class="page-header">
@@ -30,6 +32,7 @@
             <a class="btn btn-outline-secondary" asp-action="Index" asp-route-start="@today.ToString("yyyy-MM-dd")" asp-route-end="@today.ToString("yyyy-MM-dd")">今日</a>
             <a class="btn btn-outline-secondary" asp-action="Index" asp-route-start="@weekStart.ToString("yyyy-MM-dd")" asp-route-end="@today.ToString("yyyy-MM-dd")">本週</a>
             <a class="btn btn-outline-secondary" asp-action="Index" asp-route-start="@monthStart.ToString("yyyy-MM-dd")" asp-route-end="@today.ToString("yyyy-MM-dd")">本月</a>
+            <a class="btn btn-outline-secondary" asp-action="Index" asp-route-start="@lastMonthStart.ToString("yyyy-MM-dd")" asp-route-end="@lastMonthEnd.ToString("yyyy-MM-dd")">上個月</a>
         </div>
     </div>
 </div>
@@ -133,49 +136,90 @@
 </div>
 
 <div class="card mb-4">
-    <div class="card-header">品項銷售排行（依金額排序，不含加料）</div>
-    <div class="table-responsive">
-    <table class="table table-hover mb-0">
+    @* 依分類分段（v30）：分類順序同菜單管理，段內依選擇的排序；未售出的上架品項也列出，方便判斷是否下架 *@
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <span>品項銷售排行（依分類，不含加料）</span>
+        <div class="btn-group flex-wrap" role="group" aria-label="排序">
+            @foreach (var (sortOption, label) in new[] { (ItemSort.AmountDesc, "金額 高→低"), (ItemSort.AmountAsc, "金額 低→高"), (ItemSort.QuantityDesc, "份數 高→低"), (ItemSort.QuantityAsc, "份數 低→高") })
+            {
+                <a class="btn btn-sm @(Model.ItemSort == sortOption ? "btn-primary" : "btn-outline-secondary")"
+                   asp-action="Index" asp-route-start="@Model.StartDate.ToString("yyyy-MM-dd")" asp-route-end="@Model.EndDate.ToString("yyyy-MM-dd")"
+                   asp-route-sort="@sortOption" asp-route-addOnSort="@Model.AddOnSort" asp-fragment="item-ranking">@label</a>
+            }
+        </div>
+    </div>
+    <div class="table-responsive" id="item-ranking">
+    <table class="table mb-0 item-ranking">
         <thead>
             <tr>
                 <th>品項</th>
-                <th class="text-end">銷售數量</th>
-                <th class="text-end">銷售金額</th>
+                <th class="text-end">份數</th>
+                <th class="text-end">金額</th>
+                <th class="text-end">占比</th>
             </tr>
         </thead>
         <tbody>
-            @if (Model.ItemRanking.Count == 0)
+            @if (Model.ItemRankingByCategory.Count == 0)
             {
-                <tr><td colspan="3" class="text-muted text-center py-3">此區間無銷售資料</td></tr>
+                <tr><td colspan="4" class="text-muted text-center py-3">此區間無銷售資料</td></tr>
             }
-            @foreach (var item in Model.ItemRanking)
+            @foreach (var category in Model.ItemRankingByCategory)
             {
-                <tr>
-                    <td>@item.MenuItemName</td>
-                    <td class="text-end">@item.Quantity</td>
-                    <td class="text-end">$@item.Amount.ToString("F0")</td>
+                <tr class="item-ranking-category">
+                    <th scope="rowgroup">@category.CategoryName</th>
+                    <th class="text-end">@category.Quantity</th>
+                    <th class="text-end">$@category.Amount.ToString("F0")</th>
+                    <th class="text-end">@ManTingEats.Models.ReportViewModel.ShareText(Model.ShareOf(category.Amount))</th>
                 </tr>
+                @foreach (var item in category.Items)
+                {
+                    <tr class="@(item.IsUnsold ? "text-muted" : null)">
+                        <td class="ps-4">
+                            @item.MenuItemName
+                            @if (item.IsUnsold)
+                            {
+                                <span class="badge badge-soft-secondary ms-1">未售出</span>
+                            }
+                        </td>
+                        <td class="text-end">@item.Quantity</td>
+                        <td class="text-end">$@item.Amount.ToString("F0")</td>
+                        <td class="text-end">@(item.IsUnsold ? "—" : ManTingEats.Models.ReportViewModel.ShareText(Model.ShareOf(item.Amount)))</td>
+                    </tr>
+                }
             }
         </tbody>
     </table>
     </div>
+    <div class="card-footer small text-muted">占比為占品項銷售總額（$@Model.ItemSalesTotal.ToString("F0")，原價、不含加料）的比例；分類依品項目前所屬分類計算。</div>
 </div>
 
 <div class="card">
-    <div class="card-header">加料銷售排行（依金額排序）</div>
-    <div class="table-responsive">
-    <table class="table table-hover mb-0">
+    @* 加料排行比照品項（v30）：可切換排序、顯示占加料銷售總額的比例；排序與品項排行各自獨立 *@
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <span>加料銷售排行</span>
+        <div class="btn-group flex-wrap" role="group" aria-label="加料排序">
+            @foreach (var (sortOption, label) in new[] { (ItemSort.AmountDesc, "金額 高→低"), (ItemSort.AmountAsc, "金額 低→高"), (ItemSort.QuantityDesc, "份數 高→低"), (ItemSort.QuantityAsc, "份數 低→高") })
+            {
+                <a class="btn btn-sm @(Model.AddOnSort == sortOption ? "btn-primary" : "btn-outline-secondary")"
+                   asp-action="Index" asp-route-start="@Model.StartDate.ToString("yyyy-MM-dd")" asp-route-end="@Model.EndDate.ToString("yyyy-MM-dd")"
+                   asp-route-sort="@Model.ItemSort" asp-route-addOnSort="@sortOption" asp-fragment="addon-ranking">@label</a>
+            }
+        </div>
+    </div>
+    <div class="table-responsive" id="addon-ranking">
+    <table class="table table-hover mb-0 item-ranking">
         <thead>
             <tr>
                 <th>加料</th>
-                <th class="text-end">銷售數量</th>
-                <th class="text-end">銷售金額</th>
+                <th class="text-end">份數</th>
+                <th class="text-end">金額</th>
+                <th class="text-end">占比</th>
             </tr>
         </thead>
         <tbody>
             @if (Model.AddOnRanking.Count == 0)
             {
-                <tr><td colspan="3" class="text-muted text-center py-3">此區間無加料銷售資料</td></tr>
+                <tr><td colspan="4" class="text-muted text-center py-3">此區間無加料銷售資料</td></tr>
             }
             @foreach (var addOn in Model.AddOnRanking)
             {
@@ -183,9 +227,11 @@
                     <td>@addOn.AddOnName</td>
                     <td class="text-end">@addOn.Quantity</td>
                     <td class="text-end">$@addOn.Amount.ToString("F0")</td>
+                    <td class="text-end">@ManTingEats.Models.ReportViewModel.ShareText(Model.AddOnShareOf(addOn.Amount))</td>
                 </tr>
             }
         </tbody>
     </table>
     </div>
+    <div class="card-footer small text-muted">占比為占加料銷售總額（$@Model.AddOnSalesTotal.ToString("F0")）的比例。</div>
 </div>

@@ -4,7 +4,18 @@ namespace ManTingEats.Models;
 
 public sealed record ChannelRevenue(OrderChannel Channel, decimal Amount, int OrderCount = 0);
 
-public sealed record MenuItemSales(string MenuItemName, int Quantity, decimal Amount);
+public sealed record MenuItemSales(string MenuItemName, int Quantity, decimal Amount)
+{
+    /// <summary>期間內沒有賣出的上架品項（v30），方便判斷是否下架。</summary>
+    public bool IsUnsold => Quantity == 0;
+}
+
+/// <summary>品項排行的一個分類段落（v30），依店長設定的分類順序排列，附小計。</summary>
+public sealed record CategorySales(string CategoryName, IReadOnlyList<MenuItemSales> Items)
+{
+    public int Quantity => Items.Sum(i => i.Quantity);
+    public decimal Amount => Items.Sum(i => i.Amount);
+}
 
 public sealed record AddOnSales(string AddOnName, int Quantity, decimal Amount);
 
@@ -33,4 +44,27 @@ public sealed class ReportViewModel
     /// <summary>品項本身的銷售（原價，不含加料），加料另列於 <see cref="AddOnRanking"/>；兩者相加減去折扣總額即為總營收。</summary>
     public required List<MenuItemSales> ItemRanking { get; init; }
     public required List<AddOnSales> AddOnRanking { get; init; }
+
+    /// <summary>品項排行依分類分段（v30），含期間內未售出的上架品項；畫面以此呈現，對帳仍用 <see cref="ItemRanking"/>。</summary>
+    public List<CategorySales> ItemRankingByCategory { get; init; } = [];
+    public ItemSort ItemSort { get; init; } = ItemSort.AmountDesc;
+    /// <summary>品項銷售總額（原價、不含加料），營收占比的分母。</summary>
+    public decimal ItemSalesTotal => ItemRanking.Sum(i => i.Amount);
+
+    /// <summary>占品項銷售總額的比例（0～1）；期間沒有銷售時為 0，不除以 0。</summary>
+    public decimal ShareOf(decimal amount) => ItemSalesTotal == 0 ? 0 : amount / ItemSalesTotal;
+
+    public ItemSort AddOnSort { get; init; } = ItemSort.AmountDesc;
+    /// <summary>加料銷售總額，加料占比的分母（與品項分開計算）。</summary>
+    public decimal AddOnSalesTotal => AddOnRanking.Sum(a => a.Amount);
+    public decimal AddOnShareOf(decimal amount) => AddOnSalesTotal == 0 ? 0 : amount / AddOnSalesTotal;
+
+    /// <summary>占比文字：未滿 1% 顯示一位小數（0.2%），避免小量銷售四捨五入後看起來像 0%。</summary>
+    public static string ShareText(decimal ratio)
+    {
+        var percent = ratio * 100;
+        return percent > 0 && percent < 1
+            ? percent.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "%"
+            : percent.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + "%";
+    }
 }

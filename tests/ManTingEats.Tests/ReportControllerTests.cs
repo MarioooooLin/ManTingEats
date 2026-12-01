@@ -128,6 +128,131 @@ public sealed class ReportControllerTests : IDisposable
         Assert.Equal(100m, report.DeliverySales);
     }
 
+    // ── 品項排行依分類分段、排序切換、未售出、占比（v30） ──────────────────
+
+    private const int DrinkCategoryId = 2;
+
+    /// <summary>新增「喝」分類排在「吃」前面，並把酸梅湯移過去。</summary>
+    private void SeedDrinkCategory()
+    {
+        using var db = _host.CreateDbContext();
+        db.MenuCategories.Add(new MenuCategory { Id = DrinkCategoryId, Name = "喝", SortOrder = -1 });
+        db.MenuItems.Single(m => m.Id == SimpleItemId).CategoryId = DrinkCategoryId;
+        db.SaveChanges();
+    }
+
+    private async Task<ReportViewModel> LoadReport(ItemSort sort)
+    {
+        var result = await new ReportController(_host.CreateDbContext()).Index(null, null, sort);
+        return Assert.IsType<ReportViewModel>(Assert.IsType<ViewResult>(result).Model);
+    }
+
+    [Fact]
+    public async Task Index_GroupsItemRankingByCategoryInMenuOrder_WithSubtotals()
+    {
+        SeedDrinkCategory();
+        _host.SeedOrder(OrderStatus.Open, Item(quantity: 3), WithEggs(0, servings: 2));
+        CompleteAll();
+
+        var report = await LoadReport();
+
+        Assert.Equal(new[] { "喝", "吃" }, report.ItemRankingByCategory.Select(c => c.CategoryName));
+        var drink = report.ItemRankingByCategory[0];
+        Assert.Equal((3, 300m), (drink.Quantity, drink.Amount));
+        var food = report.ItemRankingByCategory[1];
+        Assert.Equal((2, 240m), (food.Quantity, food.Amount));
+        Assert.Equal("爆辣冷麵", food.Items[0].MenuItemName);
+    }
+
+    [Fact]
+    public async Task Index_ListsUnsoldActiveItems_ButNotInactiveOnes()
+    {
+        _host.SeedOrder(OrderStatus.Open, WithEggs(0));
+        CompleteAll();
+
+        var report = await LoadReport();
+
+        var items = Assert.Single(report.ItemRankingByCategory).Items;
+        var unsold = Assert.Single(items, i => i.MenuItemName == "酸梅湯");
+        Assert.True(unsold.IsUnsold);
+        Assert.Equal((0, 0m), (unsold.Quantity, unsold.Amount));
+        Assert.DoesNotContain(items, i => i.MenuItemName == "停賣品");   // 已下架又沒賣出：不列
+        Assert.DoesNotContain(report.ItemRanking, i => i.IsUnsold);      // 對帳用的平面排行不含未售出
+    }
+
+    [Theory]
+    [InlineData(ItemSort.AmountDesc, "爆辣冷麵")]    // $240 > $200
+    [InlineData(ItemSort.AmountAsc, "酸梅湯")]
+    [InlineData(ItemSort.QuantityDesc, "酸梅湯")]   // 4 份 > 2 份
+    [InlineData(ItemSort.QuantityAsc, "爆辣冷麵")]
+    public async Task Index_SortsItemsWithinCategory(ItemSort sort, string expectedFirst)
+    {
+        _host.SeedOrder(OrderStatus.Open, Item(quantity: 4, unitPrice: 50m), WithEggs(0, servings: 2));
+        CompleteAll();
+
+        var report = await LoadReport(sort);
+
+        Assert.Equal(sort, report.ItemSort);
+        Assert.Equal(expectedFirst, Assert.Single(report.ItemRankingByCategory).Items[0].MenuItemName);
+    }
+
+    [Fact]
+    public async Task Index_ItemShareIsPortionOfItemSales()
+    {
+        SeedDrinkCategory();
+        _host.SeedOrder(OrderStatus.Open, Item(quantity: 4, unitPrice: 50m), WithEggs(0, servings: 2));   // $200 + $240
+        CompleteAll();
+
+        var report = await LoadReport();
+
+        Assert.Equal(440m, report.ItemSalesTotal);
+        Assert.Equal(240m / 440m, report.ShareOf(240m));
+        Assert.Equal(0m, (await LoadReportForEmptyRange()).ShareOf(0m));   // 沒有銷售時不除以 0
+    }
+
+    [Theory]
+    [InlineData(0.56, "56%")]
+    [InlineData(0.0019, "0.2%")]    // 未滿 1% 顯示一位小數，避免小量銷售看起來像 0%
+    [InlineData(0.0, "0%")]
+    [InlineData(0.995, "100%")]
+    public void ShareText_UsesOneDecimalBelowOnePercent(double ratio, string expected)
+    {
+        Assert.Equal(expected, ReportViewModel.ShareText((decimal)ratio));
+    }
+
+    [Theory]
+    [InlineData(ItemSort.AmountDesc, "加蛋")]     // 加蛋 2 份 $20 > 加麵 1 份 $15
+    [InlineData(ItemSort.QuantityAsc, "加麵")]
+    public async Task Index_SortsAddOnRankingIndependently(ItemSort addOnSort, string expectedFirst)
+    {
+        var noodles = new OrderItem
+        {
+            MenuItemId = CustomItemId, UnitPrice = 120m, Quantity = 1,
+            AddOns =
+            {
+                new OrderItemAddOn { AddOnId = EggAddOnId, AddOnName = "加蛋", UnitPrice = 10m, Quantity = 2 },
+                new OrderItemAddOn { AddOnId = EggAddOnId, AddOnName = "加麵", UnitPrice = 15m, Quantity = 1 }
+            }
+        };
+        _host.SeedOrder(OrderStatus.Open, noodles);
+        CompleteAll();
+
+        var result = await new ReportController(_host.CreateDbContext()).Index(null, null, ItemSort.AmountDesc, addOnSort);
+        var report = Assert.IsType<ReportViewModel>(Assert.IsType<ViewResult>(result).Model);
+
+        Assert.Equal(addOnSort, report.AddOnSort);
+        Assert.Equal(expectedFirst, report.AddOnRanking[0].AddOnName);
+        Assert.Equal(35m, report.AddOnSalesTotal);
+        Assert.Equal(20m / 35m, report.AddOnShareOf(20m));
+    }
+
+    private async Task<ReportViewModel> LoadReportForEmptyRange()
+    {
+        var past = ManTingEats.Services.TaipeiTime.BusinessToday.AddYears(-1);
+        var result = await new ReportController(_host.CreateDbContext()).Index(past, past);
+        return Assert.IsType<ReportViewModel>(Assert.IsType<ViewResult>(result).Model);
+    }
+
     [Fact]
     public async Task Index_ExcludesAddOnsOfUncompletedOrders()
     {

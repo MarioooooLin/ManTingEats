@@ -781,3 +781,13 @@ tr.row-link > td {
   padding: .5rem 0;
   cursor: pointer;
 }
+
+/* 營收報表品項排行的分類列（v30）：底色區隔各段，小計與品項列對齊 */
+.item-ranking .item-ranking-category > th {
+  background: var(--brand-primary-light);
+  font-variant-numeric: tabular-nums;
+}
+
+.item-ranking td {
+  font-variant-numeric: tabular-nums;
+}
