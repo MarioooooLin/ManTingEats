@@ -213,6 +213,7 @@ public sealed class ReportControllerTests : IDisposable
     [Theory]
     [InlineData(0.56, "56%")]
     [InlineData(0.0019, "0.2%")]    // 未滿 1% 顯示一位小數，避免小量銷售看起來像 0%
+    [InlineData(0.0096, "1%")]      // 四捨五入到一位小數已達 1% 時，與其他整數占比一致，不顯示 1.0%
     [InlineData(0.0, "0%")]
     [InlineData(0.995, "100%")]
     public void ShareText_UsesOneDecimalBelowOnePercent(double ratio, string expected)

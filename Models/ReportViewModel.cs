@@ -63,7 +63,8 @@ public sealed class ReportViewModel
     public static string ShareText(decimal ratio)
     {
         var percent = ratio * 100;
-        return percent > 0 && percent < 1
+        // 以四捨五入後的一位小數判斷：0.96% 會顯示成 1.0%，此時改用整數「1%」與其他占比一致
+        return percent > 0 && Math.Round(percent, 1) < 1
             ? percent.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "%"
             : percent.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + "%";
     }

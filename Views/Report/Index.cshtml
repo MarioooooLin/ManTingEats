@@ -139,6 +139,11 @@
     @* 依分類分段（v30）：分類順序同菜單管理，段內依選擇的排序；未售出的上架品項也列出，方便判斷是否下架 *@
     <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
         <span>品項銷售排行（依分類，不含加料）</span>
+        <div class="d-flex flex-wrap gap-2">
+            @* 摺疊（v31）：預設只看分類小計，點分類列展開；展開狀態記在這個分頁（切換排序重新載入後維持） *@
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-ranking-toggle-all="expand">全部展開</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-ranking-toggle-all="collapse">全部收合</button>
+        </div>
         <div class="btn-group flex-wrap" role="group" aria-label="排序">
             @foreach (var (sortOption, label) in new[] { (ItemSort.AmountDesc, "金額 高→低"), (ItemSort.AmountAsc, "金額 低→高"), (ItemSort.QuantityDesc, "份數 高→低"), (ItemSort.QuantityAsc, "份數 低→高") })
             {
@@ -158,22 +163,31 @@
                 <th class="text-end">占比</th>
             </tr>
         </thead>
-        <tbody>
-            @if (Model.ItemRankingByCategory.Count == 0)
-            {
+        @if (Model.ItemRankingByCategory.Count == 0)
+        {
+            <tbody>
                 <tr><td colspan="4" class="text-muted text-center py-3">此區間無銷售資料</td></tr>
-            }
-            @foreach (var category in Model.ItemRankingByCategory)
-            {
+            </tbody>
+        }
+        @for (var c = 0; c < Model.ItemRankingByCategory.Count; c++)
+        {
+            var category = Model.ItemRankingByCategory[c];
+            @* 每個分類一個 tbody，品項列預設隱藏（不閃爍），由下方腳本依記住的狀態展開 *@
+            <tbody class="item-ranking-group" data-category="@category.CategoryName">
                 <tr class="item-ranking-category">
-                    <th scope="rowgroup">@category.CategoryName</th>
+                    <th scope="rowgroup">
+                        <button type="button" class="item-ranking-toggle" aria-expanded="false" aria-controls="ranking-group-@c">
+                            <span class="item-ranking-chevron" aria-hidden="true">▸</span>@category.CategoryName
+                            <span class="small text-muted fw-normal ms-1">（@category.Items.Count 項）</span>
+                        </button>
+                    </th>
                     <th class="text-end">@category.Quantity</th>
                     <th class="text-end">$@category.Amount.ToString("F0")</th>
                     <th class="text-end">@ManTingEats.Models.ReportViewModel.ShareText(Model.ShareOf(category.Amount))</th>
                 </tr>
                 @foreach (var item in category.Items)
                 {
-                    <tr class="@(item.IsUnsold ? "text-muted" : null)">
+                    <tr class="item-ranking-item @(item.IsUnsold ? "text-muted" : null)" data-group="ranking-group-@c" hidden>
                         <td class="ps-4">
                             @item.MenuItemName
                             @if (item.IsUnsold)
@@ -186,8 +200,8 @@
                         <td class="text-end">@(item.IsUnsold ? "—" : ManTingEats.Models.ReportViewModel.ShareText(Model.ShareOf(item.Amount)))</td>
                     </tr>
                 }
-            }
-        </tbody>
+            </tbody>
+        }
     </table>
     </div>
     <div class="card-footer small text-muted">占比為占品項銷售總額（$@Model.ItemSalesTotal.ToString("F0")，原價、不含加料）的比例；分類依品項目前所屬分類計算。</div>
@@ -235,3 +249,54 @@
     </div>
     <div class="card-footer small text-muted">占比為占加料銷售總額（$@Model.AddOnSalesTotal.ToString("F0")）的比例。</div>
 </div>
+
+@section Scripts {
+    <script>
+        // 品項排行摺疊（v31）：點分類列展開／收合；展開中的分類名稱存在 sessionStorage（只限這個分頁），
+        // 切換排序或區間重新載入後維持；瀏覽器不允許存取時照常運作，只是不記住
+        (function () {
+            var storageKey = 'report.expandedCategories';
+            var groups = Array.prototype.slice.call(document.querySelectorAll('.item-ranking-group'));
+            if (groups.length === 0) {
+                return;
+            }
+
+            function load() {
+                try { return JSON.parse(sessionStorage.getItem(storageKey) || '[]'); } catch (e) { return []; }
+            }
+
+            function save() {
+                var expanded = groups.filter(isExpanded).map(function (g) { return g.dataset.category; });
+                try { sessionStorage.setItem(storageKey, JSON.stringify(expanded)); } catch (e) { /* 無法儲存時只是不記住 */ }
+            }
+
+            function isExpanded(group) {
+                return group.querySelector('.item-ranking-toggle').getAttribute('aria-expanded') === 'true';
+            }
+
+            function setExpanded(group, expanded) {
+                group.querySelector('.item-ranking-toggle').setAttribute('aria-expanded', expanded ? 'true' : 'false');
+                group.querySelector('.item-ranking-chevron').textContent = expanded ? '▾' : '▸';
+                group.querySelectorAll('.item-ranking-item').forEach(function (row) { row.hidden = !expanded; });
+            }
+
+            var remembered = load();
+            groups.forEach(function (group) {
+                setExpanded(group, remembered.indexOf(group.dataset.category) >= 0);
+                // 整列都可點，不必瞄準分類名稱
+                group.querySelector('.item-ranking-category').addEventListener('click', function () {
+                    setExpanded(group, !isExpanded(group));
+                    save();
+                });
+            });
+
+            document.querySelectorAll('[data-ranking-toggle-all]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    var expand = btn.dataset.rankingToggleAll === 'expand';
+                    groups.forEach(function (group) { setExpanded(group, expand); });
+                    save();
+                });
+            });
+        })();
+    </script>
+}

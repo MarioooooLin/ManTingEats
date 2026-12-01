@@ -791,3 +791,32 @@ tr.row-link > td {
 .item-ranking td {
   font-variant-numeric: tabular-nums;
 }
+
+/* 品項排行摺疊（v31）：分類列整列可點，觸控高度至少 44px */
+.item-ranking .item-ranking-category {
+  cursor: pointer;
+}
+
+.item-ranking .item-ranking-category > th {
+  padding-top: .25rem;
+  padding-bottom: .25rem;
+}
+
+.item-ranking-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: 700;
+  color: inherit;
+  text-align: left;
+}
+
+.item-ranking-chevron {
+  display: inline-block;
+  width: 1rem;
+  color: var(--brand-primary-darker);
+}
