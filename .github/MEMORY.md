@@ -51,7 +51,7 @@
   - 2026-12-01 iPad 觸控優化第一批（v25，`docs/prd/v25.md`）：訂單列表整列可點、全站按鈕／輸入框 44px、選單 992px 以下收合。本機 Chrome 實測通過，2026-12-01 已部署，**尚待店內 iPad 實測**。**第二批**已做成 v26（見下一條）；**第三批**手機點餐底部固定送出列待實機確認。
   - 2026-12-01 iPad 觸控優化第二批、點餐卡片連點加量（v26，`docs/prd/v26.md`）：管理頁整列點擊、支出／訂位／備註選項刪除移到編輯頁、菜單下架留列表、全站 44px、點餐卡片移除 −／＋ 改連點加量。本機 Chrome 實測通過，2026-12-01 已部署，**尚待店內 iPad 實測**。
   - 2026-12-01 資安修復（v27，`docs/prd/v27.md`）：安全標頭（含 CSP、HSTS 1 年並修正 HSTS 未送出）、容器改非 root（部署需一次性 chown 金鑰 volume）、備份腳本密碼不上指令列並 gzip 壓縮。agent 在獨立 worktree 完成，本機預演部署與 Chrome 實測通過；出單頁須於 iPad 實測。
-  - 2026-12-01 升級 .NET 10（v28，`docs/prd/v28.md`）：執行環境 .NET 10 LTS、EF Core 維持 9（Pomelo 尚無 EF Core 10 版本，待觀察）。與 v27 同一次部署。
+  - 2026-12-01 升級 .NET 10（v28，`docs/prd/v28.md`）：執行環境 .NET 10 LTS、EF Core 維持 9（Pomelo 尚無 EF Core 10 版本，待觀察）。v27＋v28 於 2026-12-01 15:41 一起部署；**尚待 iPad 實際出單確認**（PassPRNT 開啟、回站標記已出單）及 iPad 是否保持登入。
   - **待使用者回覆**：支出「分月份」是指查詢或輸入（使用者晚上問店長）；支出篩選建議（本週／本月／上月快速按鈕、預設本月、分類小計）。正式資料複製到本機當測試資料（建議去識別化：訂位姓名電話、員工密碼）待決定。
   - **待討論**：點餐入口（登入後直接進訂單列表、首頁放內用／外帶按鈕），使用者 2026-11-30 表示稍後再討論。
   - **使用者確認（2026-11-30）**：目前只收現金、無多元支付安排；不需開發票；暫不請員工。尖峰時點餐來不及（現況：客人手寫點單、店員事後補打進系統），為下一階段優先優化目標；報表維度可一併規劃。
@@ -95,6 +95,7 @@
   - 程式位於 `/opt/mantingeats`（`git clone`），`.env` 權限 600；兩組 DB 密碼以 `openssl rand -hex 16` 產生，**第一次啟動後不可再改**（MySQL 只在資料庫初始化時讀取）。網站帳密由使用者自行設定。
   - `docker compose -f docker-compose.prod.yml up -d --build` 後 web／db／caddy 皆 Up，Caddy 已取得 Let's Encrypt 憑證，網站可正常開啟。
   - 更新程式：`cd /opt/mantingeats && git pull && docker compose -f docker-compose.prod.yml up -d --build`（資料存於 Docker volume，Migration 啟動時自動套用）。更新前可先 `sh scripts/backup-db.sh` 手動備份；**挑打烊時段更新**（約中斷 10～60 秒）。
+  - 2026-12-01 15:41（開店前；部署前確認未結帳訂單 0 張，只查筆數）更新至 `d312de3`（v27 資安修復＋v28 .NET 10，無 Migration）：舊腳本備份 `mantingeats_20261201_153908.sql`；`git pull` 後以新腳本再備份 `mantingeats_20261201_153915.sql.gz`（權限 600、gzip 完整、12 張表）；`build --pull web`（約 2 分鐘）→ 以 root 一次性 `chown -R 1654:1654 /app/keys` → `up -d`。web 重啟次數 0、日誌無錯誤，容器 uid 1654、ASP.NET Core 10.0.15、時區 CST，金鑰仍為 10-06 建立的同一把（擁有者 1654）；HTTPS 登入頁 200，回應帶 CSP、HSTS `max-age=31536000`（先前正式環境未送出）、X-Frame-Options、Referrer-Policy、nosniff、Permissions-Policy。既有備份檔收緊為目錄 700、檔案 600。tag `v27`（`594caf0`）、`v28`（`d312de3`）。
   - 2026-12-01 15:07（非營業時段；部署前確認未結帳訂單 0 張，只查筆數）更新至 `b8a69b8`（v26 iPad 觸控優化第二批、點餐卡片連點加量，只改畫面）：更新前手動備份 `mantingeats_20261201_150639.sql`；web 重啟次數 0、日誌無錯誤，HTTPS 登入頁 200，正式網站 `site.css` 含 `tap-flash`、`site.js` 含 `data-href`，確認新版生效。tag `v26`。
   - 2026-12-01 14:41（非營業時段；部署前確認未結帳訂單 0 張，只查筆數）更新至 `d6a6a71`（v25 iPad 觸控優化第一批，只改畫面）：更新前手動備份 `mantingeats_20261201_144034.sql`；web 重啟次數 0、日誌無錯誤，HTTPS 登入頁 200，正式網站 `site.css` 含 `row-link`、版面含 `navbar-expand-lg`，確認新版生效。tag `v25`。
   - 2026-12-01 11:48（非營業時段；部署前確認未結帳訂單 0 張，只查筆數）更新至 `6657a5a`（v24 點餐以總份數顯示、日結補填外送，無 Migration）：更新前手動備份 `mantingeats_20261201_114759.sql`；web 重啟次數 0、日誌無錯誤，HTTPS 登入頁 200、未登入進入日結導向登入，容器內 dll 含 `DeliveryOnlyRecloseNote`，確認新版生效。tag `v24`。由電腦 TTM00202 以 `ssh mantingeats` 執行。
