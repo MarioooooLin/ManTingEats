@@ -132,7 +132,8 @@ else
                         _ => "badge-soft-secondary"
                     };
                     var channelBadgeClass = order.Channel == OrderChannel.DineIn ? "badge-soft-primary" : "badge-soft-info";
-                    <tr>
+                    @* 整列可點（v25）：iPad 上不必瞄準右側「查看」小按鈕；連結保留給鍵盤與輔助工具 *@
+                    <tr class="row-link" data-href="@Url.Action("Details", new { id = order.Id })">
                         <td>#@order.DailyNumber</td>
                         <td><span class="badge @channelBadgeClass">@order.Channel.ToDisplayText()</span></td>
                         <td>@(order.TableNumber ?? "-")</td>
@@ -165,4 +166,17 @@ else
     {
         <partial name="_Pagination" model="Model.Results" />
     }
+}
+
+@section Scripts {
+    <script>
+        // 點列表任一處進入訂單；點到列內的連結或按鈕時交給它自己處理
+        document.addEventListener('click', function (event) {
+            var row = event.target.closest('tr.row-link');
+            if (!row || event.target.closest('a, button, input, select, label')) {
+                return;
+            }
+            location.href = row.dataset.href;
+        });
+    </script>
 }

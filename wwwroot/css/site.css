@@ -645,3 +645,40 @@ body {
 .customize-panel input[type=number] {
   -moz-appearance: textfield;
 }
+
+/* ── iPad 觸控尺寸（v25）── */
+/* 系統主要在 iPad Safari 上操作，觸控目標至少 44px（Apple 建議值）；
+   一般按鈕以加大上下內距達成，維持文字垂直置中；列表內的 btn-sm 待第二批調整 */
+.btn:not(.btn-sm):not(.btn-lg) {
+  padding-top: .625rem;
+  padding-bottom: .625rem;
+}
+
+.form-control:not(.form-control-sm),
+.form-select:not(.form-select-sm) {
+  min-height: 44px;
+}
+
+.page-link {
+  min-height: 44px;
+  min-width: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.navbar-nav .nav-link,
+.navbar .btn-link {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+
+/* 整列可點的列表（訂單列表）：沒有滑鼠移過效果，以按下時變色給觸控回饋 */
+tr.row-link {
+  cursor: pointer;
+}
+
+tr.row-link:active > td {
+  background-color: var(--brand-primary-light);
+}
