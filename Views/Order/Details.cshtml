@@ -833,46 +833,40 @@
                 var row = document.createElement('div');
                 row.className = 'list-group-item cart-line';
 
+                // 固定兩行（v29）：第一行品名、第二行小字（辣度、加料、備註），每列結構與高度一致，
+                // 不會因品名長短讓「備註」位置跳來跳去
                 var info = document.createElement('div');
                 info.className = 'cart-line-info';
-                // 品名與「備註」按鈕同一行（v20）：清單列維持一行高，右側面板才放得下多樣品項
-                var header = document.createElement('div');
-                header.className = 'cart-line-header';
                 var name = document.createElement('div');
-                name.className = 'fw-bold';
+                name.className = 'cart-line-name';
                 name.textContent = line.name;
-                header.appendChild(name);
-                info.appendChild(header);
+                var meta = document.createElement('div');
+                meta.className = 'cart-line-meta';
+                function addMeta(text) {
+                    var span = document.createElement('span');
+                    span.textContent = text;
+                    meta.appendChild(span);
+                }
                 if (line.spiceLevel !== null) {
-                    var spice = document.createElement('div');
-                    spice.className = 'text-muted small';
-                    spice.textContent = '辣度：' + line.spiceLevel;
-                    info.appendChild(spice);
+                    addMeta('辣度 ' + line.spiceLevel);
                 }
                 if (line.addOns.length > 0) {
-                    var addOns = document.createElement('div');
-                    addOns.className = 'text-muted small';
-                    addOns.textContent = (line.quantity > 1 ? '加料（每份）：' : '加料：')
-                        + line.addOns.map(function (a) { return a.name + ' x' + a.qty; }).join('、');
-                    info.appendChild(addOns);
+                    addMeta((line.quantity > 1 ? '加料（每份）' : '加料') + ' '
+                        + line.addOns.map(function (a) { return a.name + ' x' + a.qty; }).join('、'));
                 }
-                // 備註（v20）：平常只顯示備註文字，按「備註」才展開快選按鈕與輸入框，清單列不會因按鈕太多而變得很長
-                var noteText = document.createElement('div');
-                noteText.className = 'small text-brand fw-bold';
-                function refreshNoteText() {
-                    var trimmed = line.note.trim();
-                    noteText.textContent = trimmed === '' ? '' : '備註：' + trimmed;
-                    noteText.hidden = trimmed === '';
-                }
-                refreshNoteText();
-                info.appendChild(noteText);
-
+                // 備註（v20）：按下才展開快選按鈕與輸入框；有備註時直接顯示內容，點內容一樣可展開修改
                 var noteToggle = document.createElement('button');
                 noteToggle.type = 'button';
-                noteToggle.className = 'btn btn-outline-secondary cart-line-note-toggle';
-                noteToggle.textContent = '備註';
+                noteToggle.className = 'cart-line-note-toggle';
                 noteToggle.setAttribute('aria-expanded', line.noteOpen ? 'true' : 'false');
-                header.appendChild(noteToggle);
+                function refreshNoteText() {
+                    var trimmed = line.note.trim();
+                    noteToggle.textContent = trimmed === '' ? '✎ 備註' : '備註：' + trimmed + ' ✎';
+                    noteToggle.classList.toggle('has-note', trimmed !== '');
+                }
+                refreshNoteText();
+                meta.appendChild(noteToggle);
+                info.append(name, meta);
 
                 var noteEditor = document.createElement('div');
                 noteEditor.className = 'cart-line-note-editor';
@@ -893,10 +887,11 @@
                     noteToggle.setAttribute('aria-expanded', line.noteOpen ? 'true' : 'false');
                 });
 
+                // −／份數／+ 合成一組（v29），外框相連、中間不留空隙，份數不再像輸入框
                 var stepper = document.createElement('div');
-                stepper.className = 'qty-stepper';
+                stepper.className = 'qty-stepper cart-line-qty';
                 var qty = document.createElement('span');
-                qty.className = 'form-control text-center';
+                qty.className = 'cart-line-qty-value';
                 qty.textContent = line.quantity;
                 stepper.append(
                     createStepButton('−', function () { changeQuantity(line, -1); }),
@@ -909,7 +904,8 @@
 
                 var remove = document.createElement('button');
                 remove.type = 'button';
-                remove.className = 'btn btn-outline-danger cart-line-remove';
+                // 淡灰圖示（v29）：每列都有紅框按鈕會讓清單顯得很重，按下時才轉紅
+                remove.className = 'btn cart-line-remove';
                 remove.setAttribute('aria-label', '從清單移除');
                 remove.textContent = '✕';
                 remove.addEventListener('click', function () {

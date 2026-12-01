@@ -252,35 +252,74 @@ body {
   gap: .5rem;
 }
 
-/* 清單列一行排完（v20）：品名可縮、份數／小計／✕ 固定寬，面板太窄時才換行 */
+/* 清單列（v29）：左側固定兩行（品名／小字資訊），右側份數組、小計、✕ 固定寬並上下對齊 */
 .cart-line-info {
   flex: 1 1 5rem;
   min-width: 0;
 }
 
-.cart-line-header {
+.cart-line-name {
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.cart-line-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 .75rem;
+  color: var(--bs-secondary-color);
+  font-size: .95rem;
+}
+
+/* 備註入口做成文字連結：不和份數按鈕搶視覺，但點擊高度仍有 44px */
+.cart-line-note-toggle {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand-primary-darker);
+  text-align: left;
+}
+
+.cart-line-note-toggle.has-note {
+  font-weight: 600;
+}
+
+/* 份數組：三格相連、只有外側圓角 */
+.cart-line .cart-line-qty {
+  gap: 0;
+}
+
+.cart-line .cart-line-qty .qty-btn {
+  width: 48px;
+  border-radius: 0;
+}
+
+.cart-line .cart-line-qty .qty-btn:first-child {
+  border-radius: var(--bs-border-radius) 0 0 var(--bs-border-radius);
+}
+
+.cart-line .cart-line-qty .qty-btn:last-child {
+  border-radius: 0 var(--bs-border-radius) var(--bs-border-radius) 0;
+}
+
+.cart-line-qty-value {
+  width: 2.75rem;
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: .25rem .5rem;
+  justify-content: center;
+  border-top: 1px solid var(--bs-secondary);
+  border-bottom: 1px solid var(--bs-secondary);
+  font-size: 1.15rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
-.cart-line .qty-stepper {
-  gap: .25rem;
-}
-
-.cart-line .qty-stepper .qty-btn {
-  width: 48px;
-}
-
-.cart-line .qty-stepper span.form-control {
-  width: 2.5rem;
-  padding-left: .25rem;
-  padding-right: .25rem;
-}
-
+/* 小計固定寬度靠右，$750 與 $50 上下對齊 */
 .cart-line-subtotal {
-  min-width: 3.5rem;
+  min-width: 4.5rem;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Soft badge 狀態樣式 */
@@ -506,10 +545,14 @@ body {
   padding-right: .25rem;
   min-width: 48px;
   min-height: 56px;
+  border: 0;
+  color: var(--bs-secondary-color);
+  font-size: 1.1rem;
 }
 
-.cart-line-note-toggle {
-  min-height: 44px;
+.cart-line .cart-line-remove:active {
+  color: var(--bs-danger);
+  background: #fff5f5;
 }
 
 /* 清單列的備註編輯區換到下一行並佔滿整列 */
