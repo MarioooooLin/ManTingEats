@@ -57,6 +57,7 @@ public sealed class DailyClosingController : Controller
         }
 
         var model = await BuildViewModelAsync(businessDate, command);
+        var deliveryItems = await ToDeliveryItemsAsync(command.DeliveryItems);
 
         // 未結帳的單沒有收錢，硬結會讓當天數字不完整；畫面已列出這些單，這裡再擋一次避免同時有人開單
         if (model.OpenOrders.Count > 0)
@@ -69,7 +70,7 @@ public sealed class DailyClosingController : Controller
         var note = string.IsNullOrWhiteSpace(command.Note) ? null : command.Note.Trim();
         if (model.IsReclose && note is null)
         {
-            if (IsDeliveryOnlyReclose(model.LatestClosing!, model.Summary, command))
+            if (IsDeliveryOnlyReclose(model.LatestClosing!, model.Summary, command, deliveryItems))
             {
                 note = DeliveryOnlyRecloseNote;
             }
@@ -106,6 +107,7 @@ public sealed class DailyClosingController : Controller
             FoodpandaOrderCount = command.FoodpandaOrderCount ?? 0,
             FoodpandaSales = command.FoodpandaSales ?? 0,
             FoodpandaPayout = command.FoodpandaPayout ?? 0,
+            DeliveryItems = deliveryItems,
             Note = note,
             ClosedByEmployeeId = CurrentEmployeeId
         };
@@ -147,6 +149,7 @@ public sealed class DailyClosingController : Controller
         var closings = await _db.DailyClosings
             .Where(c => c.BusinessDate == date.Date)
             .Include(c => c.ClosedByEmployee)
+            .Include(c => c.DeliveryItems).ThenInclude(i => i.MenuItem)
             .OrderByDescending(c => c.Id)
             .ToListAsync();
         if (closings.Count == 0)
@@ -172,7 +175,8 @@ public sealed class DailyClosingController : Controller
     /// 與上一次日結相比，現金（零用金、實點）與系統數字（營收、支出、折扣、單數）都沒變、只有外送不同，
     /// 視為補填外送；外送沒變就不算（那是無意義的重結，仍須填原因）。
     /// </summary>
-    private static bool IsDeliveryOnlyReclose(DailyClosing latest, DailyClosingSummary summary, CloseDayCommand command) =>
+    private static bool IsDeliveryOnlyReclose(DailyClosing latest, DailyClosingSummary summary, CloseDayCommand command,
+        IReadOnlyList<DailyClosingDeliveryItem> deliveryItems) =>
         command.OpeningCash == latest.OpeningCash
         && command.CountedCash == latest.CountedCash
         && summary.Revenue == latest.Revenue
@@ -185,7 +189,42 @@ public sealed class DailyClosingController : Controller
             || (command.UberEatsPayout ?? 0) != latest.UberEatsPayout
             || (command.FoodpandaOrderCount ?? 0) != latest.FoodpandaOrderCount
             || (command.FoodpandaSales ?? 0) != latest.FoodpandaSales
-            || (command.FoodpandaPayout ?? 0) != latest.FoodpandaPayout);
+            || (command.FoodpandaPayout ?? 0) != latest.FoodpandaPayout
+            || !SameDeliveryItems(latest.DeliveryItems, deliveryItems));
+
+    /// <summary>外送品項份數（v35）是否與上次相同：比對每個品項兩平台的份數（只存有份數的品項，故直接比集合）。</summary>
+    private static bool SameDeliveryItems(IEnumerable<DailyClosingDeliveryItem> a, IEnumerable<DailyClosingDeliveryItem> b) =>
+        a.Select(i => (i.MenuItemId, i.UberEatsQuantity, i.FoodpandaQuantity)).OrderBy(i => i.MenuItemId)
+            .SequenceEqual(b.Select(i => (i.MenuItemId, i.UberEatsQuantity, i.FoodpandaQuantity)).OrderBy(i => i.MenuItemId));
+
+    /// <summary>
+    /// 表單的外送品項份數轉成要存的資料（v35）：只留有份數的列；不存在的品項略過（表單只會列出資料庫裡的品項），
+    /// 同一品項重複送出時以最後一列為準。
+    /// </summary>
+    private async Task<List<DailyClosingDeliveryItem>> ToDeliveryItemsAsync(IReadOnlyList<DeliveryItemQuantity>? rows)
+    {
+        var filled = (rows ?? [])
+            .Where(r => (r.UberEatsQuantity ?? 0) > 0 || (r.FoodpandaQuantity ?? 0) > 0)
+            .GroupBy(r => r.MenuItemId)
+            .Select(g => g.Last())
+            .ToList();
+        if (filled.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = filled.Select(r => r.MenuItemId).ToList();
+        var existingIds = await _db.MenuItems.Where(m => ids.Contains(m.Id)).Select(m => m.Id).ToListAsync();
+        return filled
+            .Where(r => existingIds.Contains(r.MenuItemId))
+            .Select(r => new DailyClosingDeliveryItem
+            {
+                MenuItemId = r.MenuItemId,
+                UberEatsQuantity = r.UberEatsQuantity ?? 0,
+                FoodpandaQuantity = r.FoodpandaQuantity ?? 0
+            })
+            .ToList();
+    }
 
     private void ValidateDeliveryComplete(string fieldPrefix, string platform, int? orderCount, decimal? sales, decimal? payout)
     {
@@ -218,8 +257,26 @@ public sealed class DailyClosingController : Controller
         var latest = await _db.DailyClosings
             .Where(c => c.BusinessDate == businessDate)
             .Include(c => c.ClosedByEmployee)
+            .Include(c => c.DeliveryItems)
             .OrderByDescending(c => c.Id)
             .FirstOrDefaultAsync();
+
+        // 外送品項份數重結時沿用上次（v35），與外送金額相同，只需修正有錯的欄位
+        form ??= latest is null
+            ? new CloseDayCommand(businessDate, _defaultOpeningCash, null, null)
+            : new CloseDayCommand(businessDate, latest.OpeningCash, latest.CountedCash, null,
+                latest.UberEatsOrderCount, latest.UberEatsSales, latest.UberEatsPayout,
+                latest.FoodpandaOrderCount, latest.FoodpandaSales, latest.FoodpandaPayout,
+                latest.DeliveryItems.Select(i => new DeliveryItemQuantity(i.MenuItemId, i.UberEatsQuantity, i.FoodpandaQuantity)).ToList());
+
+        // 上架品項＋已填份數的下架品項（例如當天賣完才下架），依點餐頁的分類與品名順序
+        var filledIds = (form.DeliveryItems ?? []).Where(i => (i.UberEatsQuantity ?? 0) > 0 || (i.FoodpandaQuantity ?? 0) > 0)
+            .Select(i => i.MenuItemId).ToList();
+        var deliveryMenuItems = await _db.MenuItems
+            .Include(m => m.Category)
+            .Where(m => m.IsActive || filledIds.Contains(m.Id))
+            .OrderBy(m => m.Category.SortOrder).ThenBy(m => m.CategoryId).ThenBy(m => m.Name)
+            .ToListAsync();
 
         // 包含前幾天遺留的未結帳單：它們若在當天之後才結帳，營收會算進結帳那天，日結前一併處理才不會漏
         var openOrders = await _db.Orders
@@ -234,12 +291,9 @@ public sealed class DailyClosingController : Controller
             OpenOrders = openOrders,
             LatestClosing = latest,
             // 零用金沿用上次日結填的金額（重結時），否則用設定的預設值；外送數字重結時也沿用，只需修正有錯的欄位
-            // 實點現金重結時也沿用（v24）：補填外送不必重新點收，現金有出入時再改
-            Form = form ?? (latest is null
-                ? new CloseDayCommand(businessDate, _defaultOpeningCash, null, null)
-                : new CloseDayCommand(businessDate, latest.OpeningCash, latest.CountedCash, null,
-                    latest.UberEatsOrderCount, latest.UberEatsSales, latest.UberEatsPayout,
-                    latest.FoodpandaOrderCount, latest.FoodpandaSales, latest.FoodpandaPayout))
+            // 實點現金重結時也沿用（v24）：補填外送不必重新點收，現金有出入時再改（表單預設值在上方組好）
+            Form = form,
+            DeliveryMenuItems = deliveryMenuItems
         };
     }
 

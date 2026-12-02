@@ -17,4 +17,11 @@ public sealed record CloseDayCommand(
     [property: Display(Name = "Uber Eats 實收")][Range(typeof(decimal), "0", "10000000", ErrorMessage = "實收需介於 0 到 10,000,000")][WholeAmount] decimal? UberEatsPayout = null,
     [property: Display(Name = "foodpanda 訂單數")][Range(0, 10000, ErrorMessage = "訂單數需介於 0 到 10,000")] int? FoodpandaOrderCount = null,
     [property: Display(Name = "foodpanda 營業額")][Range(typeof(decimal), "0", "10000000", ErrorMessage = "營業額需介於 0 到 10,000,000")][WholeAmount] decimal? FoodpandaSales = null,
-    [property: Display(Name = "foodpanda 實收")][Range(typeof(decimal), "0", "10000000", ErrorMessage = "實收需介於 0 到 10,000,000")][WholeAmount] decimal? FoodpandaPayout = null);
+    [property: Display(Name = "foodpanda 實收")][Range(typeof(decimal), "0", "10000000", ErrorMessage = "實收需介於 0 到 10,000,000")][WholeAmount] decimal? FoodpandaPayout = null,
+    IReadOnlyList<DeliveryItemQuantity>? DeliveryItems = null);
+
+/// <summary>日結表單的一列外送品項份數（v35）；留空視為 0，兩平台都是 0 的不存。</summary>
+public sealed record DeliveryItemQuantity(
+    int MenuItemId,
+    [property: Display(Name = "Uber Eats 份數")][Range(0, 1000, ErrorMessage = "份數需介於 0 到 1,000")] int? UberEatsQuantity,
+    [property: Display(Name = "foodpanda 份數")][Range(0, 1000, ErrorMessage = "份數需介於 0 到 1,000")] int? FoodpandaQuantity);

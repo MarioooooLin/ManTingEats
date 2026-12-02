@@ -82,4 +82,28 @@ public sealed class ExpenseControllerTests : IDisposable
         Assert.Equal(2, model.Results.Items.Count);
         Assert.Equal(1200m, model.TotalAmount);
     }
+
+    [Fact]
+    public async Task Index_CategoryTotals_IgnoreCategoryFilterButRespectDates()
+    {
+        var today = TaipeiTime.BusinessToday;
+        using (var db = _host.CreateDbContext())
+        {
+            db.Expenses.AddRange(
+                new Expense { Date = today, Category = ExpenseCategory.Ingredients, Amount = 300m },
+                new Expense { Date = today, Category = ExpenseCategory.Ingredients, Amount = 200m },
+                new Expense { Date = today, Category = ExpenseCategory.Utilities, Amount = 150m },
+                new Expense { Date = today.AddDays(-10), Category = ExpenseCategory.Rent, Amount = 9000m });
+            db.SaveChanges();
+        }
+
+        // 選了「食材」：總額只算食材，但小計仍列出區間內所有分類，方便切換（v35）
+        var result = await CreateController().Index(today, today, ExpenseCategory.Ingredients);
+
+        var model = Assert.IsType<ExpenseSearchViewModel>(Assert.IsType<ViewResult>(result).Model);
+        Assert.Equal(500m, model.TotalAmount);
+        Assert.Equal(
+            [new ExpenseCategoryTotal(ExpenseCategory.Ingredients, 500m), new ExpenseCategoryTotal(ExpenseCategory.Utilities, 150m)],
+            model.CategoryTotals);
+    }
 }

@@ -108,6 +108,18 @@ public sealed class ReportController : Controller
             new("foodpanda", latestClosings.Sum(c => c.FoodpandaOrderCount), latestClosings.Sum(c => c.FoodpandaSales), latestClosings.Sum(c => c.FoodpandaPayout))
         };
 
+        // 外送品項份數（v35）：同樣只取每個營業日最後一次日結；外送沒有單價資料，只列份數，不併入上方品項排行金額
+        var latestClosingIds = latestClosings.Select(c => c.Id).ToList();
+        var deliveryItemRows = await _db.DailyClosingDeliveryItems
+            .Where(i => latestClosingIds.Contains(i.DailyClosingId))
+            .Include(i => i.MenuItem)
+            .ToListAsync();
+        var deliveryItemSales = deliveryItemRows
+            .GroupBy(i => i.MenuItemId)
+            .Select(g => new DeliveryItemSales(g.First().MenuItem!.Name, g.Sum(i => i.UberEatsQuantity), g.Sum(i => i.FoodpandaQuantity)))
+            .OrderByDescending(i => i.TotalQuantity).ThenBy(i => i.MenuItemName)
+            .ToList();
+
         // 未來的營業日還不可能日結，不算進「尚未日結」
         var lastCountableDate = endDate < TaipeiTime.BusinessToday ? endDate : TaipeiTime.BusinessToday;
         var countableDays = Math.Max(0, (lastCountableDate - startDate).Days + 1);
@@ -121,6 +133,7 @@ public sealed class ReportController : Controller
             TotalDiscount = totalDiscount,
             TotalExpense = totalExpense,
             DeliveryBreakdown = deliveryBreakdown,
+            DeliveryItemSales = deliveryItemSales,
             UnclosedDayCount = unclosedDayCount,
             ChannelBreakdown = channelBreakdown,
             ItemRanking = itemRanking,

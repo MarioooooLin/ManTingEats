@@ -93,12 +93,16 @@ public sealed class OrderControllerTests : IDisposable
         return id;
     }
 
-    private async Task<OrderSearchViewModel> IndexAsync(DateTime? start = null, DateTime? end = null, OrderStatus? status = null, int page = 1) =>
+    private async Task<OrderIndexViewModel> IndexAsync() =>
+        Assert.IsType<OrderIndexViewModel>(Assert.IsType<ViewResult>(
+            await _host.CreateController().Index(null, null, null)).Model);
+
+    private async Task<OrderSearchViewModel> SearchAsync(DateTime? start = null, DateTime? end = null, OrderStatus? status = null, int page = 1) =>
         Assert.IsType<OrderSearchViewModel>(Assert.IsType<ViewResult>(
-            await _host.CreateController().Index(start, end, status, page)).Model);
+            await _host.CreateController().Search(start, end, status, page)).Model);
 
     [Fact]
-    public async Task Index_Default_ShowsLatestTenOfTodayNewestFirst()
+    public async Task Search_Default_ShowsLatestTenOfTodayNewestFirst()
     {
         // 今天 12 張（有未結帳也有已完成，不影響排序），前一營業日 3 張已完成
         for (var n = 1; n <= 12; n++)
@@ -110,7 +114,7 @@ public sealed class OrderControllerTests : IDisposable
             SeedOrderAt(TodayStartUtc.AddHours(-5).AddMinutes(n), n);
         }
 
-        var model = await IndexAsync();
+        var model = await SearchAsync();
 
         Assert.False(model.IsSearch);
         Assert.Equal(Enumerable.Range(3, 10).Reverse(), model.Results.Items.Select(o => o.DailyNumber));
@@ -128,7 +132,6 @@ public sealed class OrderControllerTests : IDisposable
         var model = await IndexAsync();
 
         Assert.Equal(3, model.OpenCount);   // 今天 1 張＋以前營業日 2 張，已完成的不算
-        Assert.Equal(1, Assert.Single(model.Results.Items).DailyNumber);
     }
 
     [Fact]
@@ -151,15 +154,41 @@ public sealed class OrderControllerTests : IDisposable
     }
 
     [Fact]
-    public async Task Index_Search_StillShowsOpenOrders()
+    public async Task Find_PrefersOpenOrderThenToday()
     {
-        SeedOrderAt(TodayStartUtc.AddMinutes(1), 1, OrderStatus.Open);
-        SeedOrderAt(TodayStartUtc.AddDays(-5), 2, OrderStatus.Completed);
+        // 單號每天重來（v35）：前一營業日未結帳的 #3 優先於今天已結帳的 #3；#4 只有今天已結帳的
+        var oldOpen3 = SeedOrderAt(TodayStartUtc.AddHours(-3), 3, OrderStatus.Open);
+        SeedOrderAt(TodayStartUtc.AddMinutes(5), 3, OrderStatus.Completed);
+        var today4 = SeedOrderAt(TodayStartUtc.AddMinutes(6), 4, OrderStatus.Completed);
+        SeedOrderAt(TodayStartUtc.AddDays(-2), 5, OrderStatus.Completed);   // 以前已結帳的不找
 
-        var model = await IndexAsync(status: OrderStatus.Completed);
+        Assert.Equal(oldOpen3, Assert.IsType<RedirectToActionResult>(await _host.CreateController().Find(3)).RouteValues!["id"]);
+        Assert.Equal(today4, Assert.IsType<RedirectToActionResult>(await _host.CreateController().Find(4)).RouteValues!["id"]);
+        var notFound = Assert.IsType<RedirectToActionResult>(await _host.CreateController().Find(5));
+        Assert.Equal(nameof(ManTingEats.Controllers.OrderController.Index), notFound.ActionName);
+    }
 
-        Assert.Equal(2, Assert.Single(model.Results.Items).DailyNumber);
-        Assert.Equal(1, Assert.Single(model.OpenOrders).DailyNumber);
+    [Fact]
+    public void StartCheckout_RedirectsToDetailsWithAutoCheckout()
+    {
+        var controller = _host.CreateController();
+
+        var redirect = Assert.IsType<RedirectToActionResult>(controller.StartCheckout(7));
+
+        Assert.Equal((nameof(ManTingEats.Controllers.OrderController.Details), (object?)7), (redirect.ActionName, redirect.RouteValues!["id"]));
+        Assert.Equal(true, controller.TempData["AutoCheckout"]);
+    }
+
+    [Fact]
+    public async Task Index_WithQuery_RedirectsToSearch()
+    {
+        // 舊的查詢網址（v34 以前查詢送到訂單頁）轉到訂單查詢頁（v35），條件保留
+        var result = await _host.CreateController().Index(null, null, OrderStatus.Completed, page: 2);
+
+        var redirect = Assert.IsType<RedirectToActionResult>(result);
+        Assert.Equal(nameof(ManTingEats.Controllers.OrderController.Search), redirect.ActionName);
+        Assert.Equal(OrderStatus.Completed, redirect.RouteValues!["status"]);
+        Assert.Equal(2, redirect.RouteValues["page"]);
     }
 
     [Fact]
@@ -171,12 +200,11 @@ public sealed class OrderControllerTests : IDisposable
 
         var model = await IndexAsync();
 
-        Assert.Empty(model.Results.Items);
         Assert.Equal(2, model.PendingPrintCounts[oldOpenId]);   // 份數（v24）
     }
 
     [Fact]
-    public async Task Index_SearchByBusinessDateRange_IncludesBothEndsUntil0600()
+    public async Task Search_ByBusinessDateRange_IncludesBothEndsUntil0600()
     {
         var today = TaipeiTime.BusinessToday;
         SeedOrderAt(TaipeiTime.BusinessDayStartUtc(today.AddDays(-4)).AddHours(23), 1);   // 區間前一天的深夜：不含
@@ -184,34 +212,34 @@ public sealed class OrderControllerTests : IDisposable
         SeedOrderAt(TaipeiTime.BusinessDayStartUtc(today.AddDays(-2)).AddHours(20), 3);   // 訖日隔天 02:00 仍屬訖日：含
         SeedOrderAt(TaipeiTime.BusinessDayStartUtc(today.AddDays(-1)), 4);                // 訖日隔天 06:00 整：不含
 
-        var model = await IndexAsync(start: today.AddDays(-3), end: today.AddDays(-2));
+        var model = await SearchAsync(start: today.AddDays(-3), end: today.AddDays(-2));
 
         Assert.True(model.IsSearch);
         Assert.Equal([3, 2], model.Results.Items.Select(o => o.DailyNumber));
     }
 
     [Fact]
-    public async Task Index_SearchByStatusWithoutDate_SearchesAllDays()
+    public async Task Search_ByStatusWithoutDate_SearchesAllDays()
     {
         SeedOrderAt(TodayStartUtc.AddDays(-3), 1, OrderStatus.Voided);
         SeedOrderAt(TodayStartUtc.AddMinutes(1), 1, OrderStatus.Voided);
         SeedOrderAt(TodayStartUtc.AddMinutes(2), 2, OrderStatus.Completed);
 
-        var model = await IndexAsync(status: OrderStatus.Voided);
+        var model = await SearchAsync(status: OrderStatus.Voided);
 
         Assert.Equal(2, model.Results.TotalCount);
         Assert.All(model.Results.Items, o => Assert.Equal(OrderStatus.Voided, o.Status));
     }
 
     [Fact]
-    public async Task Index_SearchResults_PagedByTen()
+    public async Task Search_Results_PagedByTen()
     {
         for (var n = 1; n <= 13; n++)
         {
             SeedOrderAt(TodayStartUtc.AddMinutes(n), n);
         }
 
-        var model = await IndexAsync(start: TaipeiTime.BusinessToday, end: TaipeiTime.BusinessToday, page: 2);
+        var model = await SearchAsync(start: TaipeiTime.BusinessToday, end: TaipeiTime.BusinessToday, page: 2);
 
         Assert.Equal(13, model.Results.TotalCount);
         Assert.Equal(2, model.Results.TotalPages);

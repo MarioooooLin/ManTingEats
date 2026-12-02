@@ -8,12 +8,23 @@
 }
 
 <div class="page-header d-flex justify-content-between align-items-center">
-    <h1 class="mb-0">日結</h1>
+    <div class="d-flex align-items-center gap-2">
+        <h1 class="mb-0">日結</h1>
+        <partial name="_PageHelpToggle" />
+    </div>
     @if (isManager)
     {
         <a asp-action="History" class="btn btn-outline-secondary">日結紀錄</a>
     }
 </div>
+@await Html.PartialAsync("_PageHelp", new[]
+{
+    "打烊後先把所有<strong>未結帳</strong>的單結帳或作廢，否則不能日結。",
+    "點收收銀機和抽屜的現金，填入<strong>實點現金</strong>，系統會算出差額（多或少）。",
+    "外送平台照 Uber Eats／foodpanda 商家後台填訂單數、營業額、實收；同一平台有填就要三格都填，沒單填 0。外送不影響現金對帳。",
+    "外送品項份數是選填，展開後照平台後台填各品項賣了幾份。",
+    "外送數字之後才查到也沒關係，回來重新日結補填即可；只改外送時不用寫原因。"
+})
 
 <div class="card mb-4">
     <div class="card-body">
@@ -196,6 +207,59 @@
                             <span asp-validation-for="Form.FoodpandaSales" class="text-danger d-block"></span>
                             <span asp-validation-for="Form.FoodpandaPayout" class="text-danger d-block"></span>
                         </div>
+
+                        @* 外送品項份數（v35）：照平台後台抄各品項賣出份數，報表才看得到外送賣了什麼；選填，預設收起（品項多），有填時展開 *@
+                        @{
+                            var deliveryQuantities = (Model.Form.DeliveryItems ?? []).GroupBy(i => i.MenuItemId).ToDictionary(g => g.Key, g => g.Last());
+                            var filledDeliveryCount = deliveryQuantities.Values.Count(i => (i.UberEatsQuantity ?? 0) > 0 || (i.FoodpandaQuantity ?? 0) > 0);
+                        }
+                        @if (Model.DeliveryMenuItems.Count > 0)
+                        {
+                            <details class="delivery-items mb-3" open="@(filledDeliveryCount > 0 || !ViewData.ModelState.IsValid ? "open" : null)">
+                                <summary class="fw-bold">外送品項份數（選填）<span class="small text-muted fw-normal ms-2" id="delivery-items-summary">@(filledDeliveryCount > 0 ? $"已填 {filledDeliveryCount} 項" : "未填")</span></summary>
+                                <p class="form-text">照各平台後台的品項銷售填份數，沒賣的留空即可。</p>
+                                <div class="table-responsive">
+                                    <table class="table table-sm align-middle mb-0">
+                                        <thead>
+                                            <tr>
+                                                <th>品項</th>
+                                                <th style="width: 7rem;">Uber Eats</th>
+                                                <th style="width: 7rem;">foodpanda</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            @{ var rowIndex = 0; }
+                                            @foreach (var group in Model.DeliveryMenuItems.GroupBy(m => m.Category))
+                                            {
+                                                <tr class="table-light"><th colspan="3" class="small">@group.Key.Name</th></tr>
+                                                @foreach (var menuItem in group)
+                                                {
+                                                    deliveryQuantities.TryGetValue(menuItem.Id, out var quantity);
+                                                    var prefix = $"Form.DeliveryItems[{rowIndex}]";
+                                                    <tr>
+                                                        <td>
+                                                            @menuItem.Name
+                                                            @if (!menuItem.IsActive)
+                                                            {
+                                                                <span class="small text-muted">（已下架）</span>
+                                                            }
+                                                            <input type="hidden" name="@(prefix).MenuItemId" value="@menuItem.Id" />
+                                                        </td>
+                                                        <td><input name="@(prefix).UberEatsQuantity" value="@quantity?.UberEatsQuantity" class="form-control" type="number" min="0" max="1000" step="1" inputmode="numeric" aria-label="@menuItem.Name Uber Eats 份數" data-delivery-item /></td>
+                                                        <td><input name="@(prefix).FoodpandaQuantity" value="@quantity?.FoodpandaQuantity" class="form-control" type="number" min="0" max="1000" step="1" inputmode="numeric" aria-label="@menuItem.Name foodpanda 份數" data-delivery-item /></td>
+                                                    </tr>
+                                                    rowIndex++;
+                                                }
+                                            }
+                                        </tbody>
+                                    </table>
+                                </div>
+                                @foreach (var message in ViewData.ModelState.Where(e => e.Key.StartsWith("Form.DeliveryItems")).SelectMany(e => e.Value!.Errors).Select(e => e.ErrorMessage).Distinct())
+                                {
+                                    <div class="text-danger mt-1">@message</div>
+                                }
+                            </details>
+                        }
                         <table class="table table-sm mb-3">
                             <tbody>
                                 <tr><td>店內營收</td><td class="text-end">$@summary.Revenue.ToString("F0")</td></tr>
@@ -284,6 +348,23 @@
             form.querySelectorAll('[data-delivery]').forEach(function (input) {
                 input.addEventListener('input', updateDelivery);
             });
+            // 外送品項份數（v35）：收起時標題顯示已填幾項，不必展開就知道有沒有填
+            var deliveryItemsSummary = document.getElementById('delivery-items-summary');
+            function updateDeliveryItemsSummary() {
+                var filled = new Set();
+                form.querySelectorAll('[data-delivery-item]').forEach(function (input) {
+                    if (Number(input.value || 0) > 0) {
+                        filled.add(input.closest('tr'));
+                    }
+                });
+                deliveryItemsSummary.textContent = filled.size > 0 ? '已填 ' + filled.size + ' 項' : '未填';
+            }
+            if (deliveryItemsSummary) {
+                form.querySelectorAll('[data-delivery-item]').forEach(function (input) {
+                    input.addEventListener('input', updateDeliveryItemsSummary);
+                });
+            }
+
             update();
             updateDelivery();
         })();

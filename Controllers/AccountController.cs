@@ -35,7 +35,7 @@ public sealed class AccountController : Controller
     {
         if (User.Identity?.IsAuthenticated == true)
         {
-            return RedirectToAction("Index", "Home");
+            return RedirectToAction("Index", "Order");
         }
 
         ViewData["ReturnUrl"] = returnUrl;
@@ -87,7 +87,7 @@ public sealed class AccountController : Controller
             return Redirect(returnUrl);
         }
 
-        return RedirectToAction("Index", "Home");
+        return RedirectToAction("Index", "Order");
     }
 
     /// <summary>員工進入店長限定功能時的提示頁（Cookie 驗證的 AccessDeniedPath）。</summary>

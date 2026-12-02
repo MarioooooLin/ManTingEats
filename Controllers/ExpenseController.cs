@@ -36,6 +36,15 @@ public sealed class ExpenseController : Controller
             query = query.Where(e => e.Date < endExclusive);
         }
 
+        // 分類小計（v35）只套用日期條件、不受分類篩選影響：選了某分類時仍看得到其他分類的金額，點小計即可切換。
+        // 支出筆數不多，取回金額後在記憶體分組，避開 SQLite（測試）不支援 decimal 彙總的問題
+        var categoryRows = await query.Select(e => new { e.Category, e.Amount }).ToListAsync();
+        var categoryTotals = categoryRows
+            .GroupBy(e => e.Category)
+            .OrderBy(g => g.Key)
+            .Select(g => new ExpenseCategoryTotal(g.Key, g.Sum(e => e.Amount)))
+            .ToList();
+
         if (category.HasValue)
         {
             query = query.Where(e => e.Category == category.Value);
@@ -51,7 +60,8 @@ public sealed class ExpenseController : Controller
             End = end,
             Category = category,
             Results = results,
-            TotalAmount = totalAmount
+            TotalAmount = totalAmount,
+            CategoryTotals = categoryTotals
         });
     }
 

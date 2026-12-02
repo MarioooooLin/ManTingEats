@@ -28,7 +28,7 @@
 
 - [x] 修正 Dockerfile 與 csproj 的 .NET 版本不一致（8.0 → 9.0）
 - [x] 建立 `.gitignore`、`.editorconfig`、`README.md`
-- [x] 建立 `.github/copilot-instructions.md`、本文件、`.github/MEMORY.md`
+- [x] 建立 `.github/DEVELOPMENT.md`、本文件、`.github/MEMORY.md`
 - [x] 建立測試專案骨架 `tests/ManTingEats.Tests`
 - [x] PRD 需求盤點與模組拆解（見 [docs/prd/mvp.md](../docs/prd/mvp.md)）
 - [x] ORM 選型：EF Core（見 ADR）、Entities（Employee/MenuItem/Order/OrderItem/Reservation）、`AppDbContext`、初版 Migration、DI 註冊
@@ -65,5 +65,5 @@
 - 登入失敗鎖定機制目前以 `IMemoryCache` 實作（純記憶體，服務重啟會清除鎖定狀態），若未來多實例部署需改用分佈式快取（如 Redis）。
 ## 相關文件
 
-- [copilot-instructions.md](copilot-instructions.md) — 開發規範
+- [DEVELOPMENT.md](DEVELOPMENT.md) — 開發規範
 - [MEMORY.md](MEMORY.md) — 決策與變更紀錄

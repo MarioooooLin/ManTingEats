@@ -56,6 +56,7 @@ public sealed class MenuController : Controller
     {
         command = command with { Name = command.Name?.Trim() ?? string.Empty };
         await ValidateUniqueNameAsync(command.Name, excludeId: null);
+        await ValidateUniqueCodeAsync(command.Code, excludeId: null);
         await ValidateCategoryAsync(command.CategoryId, currentCategoryId: null);
         if (!ModelState.IsValid)
         {
@@ -70,7 +71,8 @@ public sealed class MenuController : Controller
             Price = command.Price,
             IsActive = true,
             SupportsAddOns = command.SupportsAddOns,
-            SupportsSpiceLevel = command.SupportsSpiceLevel
+            SupportsSpiceLevel = command.SupportsSpiceLevel,
+            Code = command.Code
         });
         await _db.SaveChangesAsync();
         TempData["Success"] = "已新增品項。";
@@ -87,7 +89,7 @@ public sealed class MenuController : Controller
         }
 
         await SetCategoryOptionsAsync(item.CategoryId);
-        return View(new UpdateMenuItemCommand(item.Id, item.Name, item.CategoryId, item.Price, item.SupportsAddOns, item.SupportsSpiceLevel));
+        return View(new UpdateMenuItemCommand(item.Id, item.Name, item.CategoryId, item.Price, item.SupportsAddOns, item.SupportsSpiceLevel, item.Code));
     }
 
     [HttpPost]
@@ -102,6 +104,7 @@ public sealed class MenuController : Controller
         }
 
         await ValidateUniqueNameAsync(command.Name, excludeId: command.Id);
+        await ValidateUniqueCodeAsync(command.Code, excludeId: command.Id);
         await ValidateCategoryAsync(command.CategoryId, item.CategoryId);
         if (!ModelState.IsValid)
         {
@@ -114,6 +117,7 @@ public sealed class MenuController : Controller
         item.Price = command.Price;
         item.SupportsAddOns = command.SupportsAddOns;
         item.SupportsSpiceLevel = command.SupportsSpiceLevel;
+        item.Code = command.Code;
         await _db.SaveChangesAsync();
         TempData["Success"] = "已更新品項。";
         return RedirectToAction(nameof(Index));
@@ -131,6 +135,24 @@ public sealed class MenuController : Controller
         if (isDuplicate)
         {
             ModelState.AddModelError(nameof(CreateMenuItemCommand.Name), "已有相同名稱的品項（含已下架），請改用其他名稱");
+        }
+    }
+
+    /// <summary>品項編號（v35）不可重複，含已下架品項：重新上架時才不會和其他品項撞號。</summary>
+    private async Task ValidateUniqueCodeAsync(int? code, int? excludeId)
+    {
+        if (code is null)
+        {
+            return;
+        }
+
+        var owner = await _db.MenuItems
+            .Where(m => m.Code == code && (excludeId == null || m.Id != excludeId))
+            .Select(m => m.Name)
+            .FirstOrDefaultAsync();
+        if (owner is not null)
+        {
+            ModelState.AddModelError(nameof(CreateMenuItemCommand.Code), $"編號 {code} 已經給「{owner}」使用（含已下架），請改用其他編號");
         }
     }
 

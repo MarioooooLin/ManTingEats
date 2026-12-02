@@ -24,18 +24,24 @@
         @* 寬度 992px 以下收合成選單按鈕（v25）：iPad 直放（約 820px）放不下 8 個項目，原本會擠成兩行 *@
         <nav class="navbar navbar-expand-lg navbar-toggleable-lg navbar-light bg-white border-bottom box-shadow mb-3">
             <div class="container-fluid">
-                <a class="navbar-brand" asp-area="" asp-controller="Home" asp-action="Index">🐶🐱 ManTingEats</a>
+                @* 標誌回到訂單頁（v35）：營業中最常用的頁面，任何時候點左上角都能回來 *@
+                <a class="navbar-brand" asp-area="" asp-controller="Order" asp-action="Index">🐶🐱 ManTingEats</a>
                 <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target=".navbar-collapse" aria-controls="navbarSupportedContent"
                         aria-expanded="false" aria-label="Toggle navigation">
                     <span class="navbar-toggler-icon"></span>
                 </button>
                 <div class="navbar-collapse collapse d-lg-inline-flex justify-content-between">
                     <ul class="navbar-nav flex-grow-1">
-                        <li class="nav-item">
-                            <a class="nav-link text-dark @(currentController == "Home" ? "active" : "")" asp-area="" asp-controller="Home" asp-action="Index">首頁</a>
-                        </li>
+                        @* 拿掉「首頁」（v35）：原本只是重複選單的功能卡片；登入與標誌都直接到訂單頁，首頁改為店長的「今日概況」 *@
                         @if (User.Identity?.IsAuthenticated == true)
                         {
+                            @* 今日概況（店長）排在訂單左邊（v35） *@
+                            @if (isManager)
+                            {
+                                <li class="nav-item">
+                                    <a class="nav-link text-dark @(currentController == "Home" ? "active" : "")" asp-area="" asp-controller="Home" asp-action="Index">今日概況</a>
+                                </li>
+                            }
                             <li class="nav-item">
                                 <a class="nav-link text-dark @(currentController == "Order" ? "active" : "")" asp-area="" asp-controller="Order" asp-action="Index">訂單</a>
                             </li>
@@ -56,9 +62,6 @@
                                 <li class="nav-item">
                                     <a class="nav-link text-dark @(currentController == "Report" ? "active" : "")" asp-area="" asp-controller="Report" asp-action="Index">營收報表</a>
                                 </li>
-                                <li class="nav-item">
-                                    <a class="nav-link text-dark @(currentController == "Employee" ? "active" : "")" asp-area="" asp-controller="Employee" asp-action="Index">帳號管理</a>
-                                </li>
                             }
                             @* 訂位目前很少用（v32），排在最後；員工也看得到，故放在店長限定區塊之外 *@
                             <li class="nav-item">
@@ -69,6 +72,13 @@
                     <ul class="navbar-nav">
                         @if (User.Identity?.IsAuthenticated == true)
                         {
+                            @* 帳號管理移到右側使用者名稱旁（v35）：只有店長偶爾使用，不佔營業用的選單位置 *@
+                            @if (isManager)
+                            {
+                                <li class="nav-item">
+                                    <a class="nav-link text-dark @(currentController == "Employee" ? "active" : "")" asp-area="" asp-controller="Employee" asp-action="Index">帳號管理</a>
+                                </li>
+                            }
                             <li class="nav-item d-flex align-items-center me-2">
                                 <span class="user-chip">@User.Identity.Name</span>
                             </li>
@@ -93,6 +103,14 @@
     <div class="@(ViewData["ContainerClass"] as string ?? "container")">
         <main role="main" class="pb-3">
             <partial name="_StatusMessage" />
+            @if (User.Identity?.IsAuthenticated == true)
+            {
+                @* 改版通知與全站待出單提醒（v35）；正在看的訂單頁本身已有出單按鈕，排除該張 *@
+                <partial name="_WhatsNew" />
+                var viewingOrderId = currentController == "Order" && ViewContext.RouteData.Values["action"]?.ToString() == "Details"
+                    && int.TryParse(ViewContext.RouteData.Values["id"]?.ToString(), out var routeOrderId) ? routeOrderId : (int?)null;
+                @await Component.InvokeAsync("PendingPrintAlert", new { excludeOrderId = viewingOrderId })
+            }
             @RenderBody()
         </main>
     </div>

@@ -37,6 +37,13 @@
                         </div>
                         <span asp-validation-for="Price" class="text-danger"></span>
                     </div>
+                    @* 品項編號（v35）：紙本點單印同一個號碼，點餐頁輸入編號即可加入 *@
+                    <div class="mb-3">
+                        <label asp-for="Code" class="form-label">品項編號（選填）</label>
+                        <input asp-for="Code" class="form-control" type="number" min="1" max="999" step="1" inputmode="numeric" style="max-width: 10rem;" />
+                        <div class="form-text">點餐時輸入這個號碼就能快速加入，建議和紙本點單上的號碼一致；不可和其他品項重複。</div>
+                        <span asp-validation-for="Code" class="text-danger"></span>
+                    </div>
                     <div class="customization-card mb-3">
                         <div class="fw-bold mb-2">客製化設定</div>
                         <div class="form-check form-switch mb-2">

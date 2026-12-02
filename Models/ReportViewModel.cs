@@ -22,6 +22,12 @@ public sealed record AddOnSales(string AddOnName, int Quantity, decimal Amount);
 /// <summary>外送平台合計（v18），來自每個營業日最後一次日結手動填寫的數字。</summary>
 public sealed record DeliveryRevenue(string Platform, int OrderCount, decimal Sales, decimal Payout);
 
+/// <summary>外送品項份數合計（v35），來自每個營業日最後一次日結；外送沒有單價資料，只有份數。</summary>
+public sealed record DeliveryItemSales(string MenuItemName, int UberEatsQuantity, int FoodpandaQuantity)
+{
+    public int TotalQuantity => UberEatsQuantity + FoodpandaQuantity;
+}
+
 public sealed class ReportViewModel
 {
     public required DateTime StartDate { get; init; }
@@ -32,6 +38,7 @@ public sealed class ReportViewModel
     public decimal TotalDiscount { get; init; }
     public required decimal TotalExpense { get; init; }
     public List<DeliveryRevenue> DeliveryBreakdown { get; init; } = [];
+    public List<DeliveryItemSales> DeliveryItemSales { get; init; } = [];
     /// <summary>區間內（不含未來）尚未日結的營業日數；這些天的外送數字還沒填，不在報表內。</summary>
     public int UnclosedDayCount { get; init; }
     public decimal DeliverySales => DeliveryBreakdown.Sum(d => d.Sales);

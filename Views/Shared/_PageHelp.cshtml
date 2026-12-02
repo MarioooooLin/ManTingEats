@@ -1,0 +1,16 @@
+@model string[]
+@* 頁面使用說明（v35）：標題旁的「？說明」按鈕（.page-help-toggle）點開才顯示，平常不佔畫面；
+   不做常駐說明，因為看幾次後就會被略過，還會擠掉 iPad 的點餐空間 *@
+<div class="collapse" id="pageHelp">
+    <div class="page-help card mb-3">
+        <div class="card-body">
+            <ol class="mb-0">
+                @foreach (var step in Model)
+                {
+                    @* 說明文字只來自各頁寫死的字串（可含 <strong> 標示按鈕名稱），不含使用者輸入，故可直接輸出 HTML *@
+                    <li>@Html.Raw(step)</li>
+                }
+            </ol>
+        </div>
+    </div>
+</div>

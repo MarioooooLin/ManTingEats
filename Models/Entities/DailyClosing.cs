@@ -37,6 +37,9 @@ public sealed class DailyClosing
     public decimal FoodpandaSales { get; set; }
     public decimal FoodpandaPayout { get; set; }
 
+    /// <summary>外送品項份數（v35），只含有份數的品項。</summary>
+    public List<DailyClosingDeliveryItem> DeliveryItems { get; set; } = [];
+
     /// <summary>差額說明，重新日結時必填原因。</summary>
     public string? Note { get; set; }
 

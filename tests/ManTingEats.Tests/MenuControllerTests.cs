@@ -287,4 +287,42 @@ public sealed class MenuControllerTests : IDisposable
         var model = Assert.IsType<OrderDetailsViewModel>(Assert.IsType<ViewResult>(result).Model);
         Assert.Equal(["冬瓜茶", "爆辣冷麵", "酸梅湯"], model.ActiveMenuItems.Select(m => m.Name));
     }
+
+    // ── 品項編號（v35） ─────────────────────────────────────────
+
+    [Fact]
+    public async Task Create_WithCode_Saves_AndDuplicateIncludingInactiveIsRejected()
+    {
+        await CreateController().Create(new CreateMenuItemCommand("排骨飯", OrderControllerTestHost.CategoryId, 120m, Code: 12));
+        using (var db = _host.CreateDbContext())
+        {
+            Assert.Equal(12, db.MenuItems.Single(m => m.Name == "排骨飯").Code);
+            db.MenuItems.Single(m => m.Id == OrderControllerTestHost.InactiveItemId).Code = 30;   // 已下架品項占用 30
+            db.SaveChanges();
+        }
+
+        var controller = CreateController();
+        var result = await controller.Create(new CreateMenuItemCommand("雞腿飯", OrderControllerTestHost.CategoryId, 130m, Code: 30));
+
+        Assert.IsType<ViewResult>(result);
+        Assert.True(controller.ModelState.ContainsKey(nameof(CreateMenuItemCommand.Code)));
+    }
+
+    [Fact]
+    public async Task Edit_KeepOwnCode_IsAllowed_AndClearingCodeWorks()
+    {
+        using (var db = _host.CreateDbContext())
+        {
+            db.MenuItems.Single(m => m.Id == OrderControllerTestHost.SimpleItemId).Code = 5;
+            db.SaveChanges();
+        }
+
+        Assert.IsType<RedirectToActionResult>(await CreateController().Edit(
+            new UpdateMenuItemCommand(OrderControllerTestHost.SimpleItemId, "酸梅湯", OrderControllerTestHost.CategoryId, 100m, Code: 5)));
+        Assert.IsType<RedirectToActionResult>(await CreateController().Edit(
+            new UpdateMenuItemCommand(OrderControllerTestHost.SimpleItemId, "酸梅湯", OrderControllerTestHost.CategoryId, 100m, Code: null)));
+
+        using var check = _host.CreateDbContext();
+        Assert.Null(check.MenuItems.Single(m => m.Id == OrderControllerTestHost.SimpleItemId).Code);
+    }
 }

@@ -17,7 +17,7 @@ namespace ManTingEats.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "9.0.0")
+                .HasAnnotation("ProductVersion", "9.0.23")
                 .HasAnnotation("Relational:MaxIdentifierLength", 64);
 
             MySqlModelBuilderExtensions.AutoIncrementColumns(modelBuilder);
@@ -123,6 +123,36 @@ namespace ManTingEats.Migrations
                     b.HasIndex("ClosedByEmployeeId");
 
                     b.ToTable("DailyClosings");
+                });
+
+            modelBuilder.Entity("ManTingEats.Models.Entities.DailyClosingDeliveryItem", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("DailyClosingId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("FoodpandaQuantity")
+                        .HasColumnType("int");
+
+                    b.Property<int>("MenuItemId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("UberEatsQuantity")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MenuItemId");
+
+                    b.HasIndex("DailyClosingId", "MenuItemId")
+                        .IsUnique();
+
+                    b.ToTable("DailyClosingDeliveryItems");
                 });
 
             modelBuilder.Entity("ManTingEats.Models.Entities.Employee", b =>
@@ -232,6 +262,9 @@ namespace ManTingEats.Migrations
                     b.Property<int>("CategoryId")
                         .HasColumnType("int");
 
+                    b.Property<int?>("Code")
+                        .HasColumnType("int");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("tinyint(1)");
 
@@ -253,6 +286,9 @@ namespace ManTingEats.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CategoryId");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
 
                     b.ToTable("MenuItems");
                 });
@@ -467,6 +503,25 @@ namespace ManTingEats.Migrations
                     b.Navigation("ClosedByEmployee");
                 });
 
+            modelBuilder.Entity("ManTingEats.Models.Entities.DailyClosingDeliveryItem", b =>
+                {
+                    b.HasOne("ManTingEats.Models.Entities.DailyClosing", "DailyClosing")
+                        .WithMany("DeliveryItems")
+                        .HasForeignKey("DailyClosingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ManTingEats.Models.Entities.MenuItem", "MenuItem")
+                        .WithMany()
+                        .HasForeignKey("MenuItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("DailyClosing");
+
+                    b.Navigation("MenuItem");
+                });
+
             modelBuilder.Entity("ManTingEats.Models.Entities.MenuItem", b =>
                 {
                     b.HasOne("ManTingEats.Models.Entities.MenuCategory", "Category")
@@ -554,6 +609,11 @@ namespace ManTingEats.Migrations
             modelBuilder.Entity("ManTingEats.Models.Entities.AddOn", b =>
                 {
                     b.Navigation("OrderItemAddOns");
+                });
+
+            modelBuilder.Entity("ManTingEats.Models.Entities.DailyClosing", b =>
+                {
+                    b.Navigation("DeliveryItems");
                 });
 
             modelBuilder.Entity("ManTingEats.Models.Entities.Employee", b =>

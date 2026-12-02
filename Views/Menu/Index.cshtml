@@ -39,7 +39,7 @@
                         @* 整列點擊進入編輯（v26）；品名保留連結給鍵盤與輔助工具，下架按鈕留在列表上方便營業中臨時下架 *@
                         @* data-category／data-name 給上方分類篩選與搜尋使用（v33） *@
                         <tr class="row-link" data-href="@Url.Action("Edit", new { id = item.Id })"
-                            data-category="@item.CategoryId" data-name="@item.Name">
+                            data-category="@item.CategoryId" data-name="@item.Name" data-code="@item.Code">
                             <td>
                                 @item.Category.Name
                                 @if (!item.Category.IsActive)
@@ -48,6 +48,10 @@
                                 }
                             </td>
                             <td>
+                                @if (item.Code is not null)
+                                {
+                                    <span class="menu-item-code">@item.Code</span>
+                                }
                                 <a asp-action="Edit" asp-route-id="@item.Id" class="row-link-title">@item.Name</a>
                                 @if (item.SupportsAddOns || item.SupportsSpiceLevel)
                                 {
@@ -283,7 +287,7 @@
                         <button type="button" class="btn menu-filter-chip" data-filter-category="@group.Key.Id">@group.Key.Name <span class="menu-filter-count">@group.Count()</span></button>
                     }
                 </div>
-                <input type="search" id="menuItemSearch" class="form-control menu-item-search" placeholder="🔍 搜尋品名（搜尋時不分分類）" autocomplete="off" aria-label="搜尋品名" />
+                <input type="search" id="menuItemSearch" class="form-control menu-item-search" placeholder="🔍 搜尋品名或編號（不分分類）" autocomplete="off" aria-label="搜尋品名" />
             </div>
             await ItemTable(activeItems, showStatus: false);
             <p class="text-muted mt-3" id="menuItemNoMatch" hidden>沒有符合的品項。</p>
@@ -365,7 +369,7 @@
                     let shownActive = 0;
                     rows.forEach(row => {
                         const show = keyword
-                            ? row.dataset.name.toLowerCase().includes(keyword)
+                            ? row.dataset.name.toLowerCase().includes(keyword) || row.dataset.code === keyword
                             : !category || row.dataset.category === category;
                         row.hidden = !show;
                         if (show && !row.closest('#inactive-items')) {

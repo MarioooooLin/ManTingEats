@@ -116,6 +116,33 @@ public sealed class ReportControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task Index_DeliveryItemSales_SumsLatestClosingPerDay()
+    {
+        var today = ManTingEats.Services.TaipeiTime.BusinessToday;
+        using (var db = _host.CreateDbContext())
+        {
+            DailyClosing Closing(DateTime date, params DailyClosingDeliveryItem[] items) => new()
+            {
+                BusinessDate = date, ClosedByEmployeeId = EmployeeId, DeliveryItems = items.ToList()
+            };
+            DailyClosingDeliveryItem Row(int menuItemId, int uber, int panda) => new() { MenuItemId = menuItemId, UberEatsQuantity = uber, FoodpandaQuantity = panda };
+
+            db.DailyClosings.Add(Closing(today, Row(SimpleItemId, 99, 99)));                           // 重結前的舊數字：不採用
+            db.DailyClosings.Add(Closing(today, Row(SimpleItemId, 2, 1), Row(CustomItemId, 0, 4)));
+            db.DailyClosings.Add(Closing(today.AddDays(-1), Row(SimpleItemId, 3, 0)));
+            db.DailyClosings.Add(Closing(today.AddDays(-40), Row(SimpleItemId, 50, 50)));             // 區間外
+            db.SaveChanges();
+        }
+
+        var result = await new ReportController(_host.CreateDbContext()).Index(today.AddDays(-1), today);
+
+        var report = Assert.IsType<ReportViewModel>(Assert.IsType<ViewResult>(result).Model);
+        // 依合計份數排序：一般品項 2+1+3 = 6、客製化品項 4；外送不併入店內品項排行
+        Assert.Equal([(5, 1, 6), (0, 4, 4)], report.DeliveryItemSales.Select(i => (i.UberEatsQuantity, i.FoodpandaQuantity, i.TotalQuantity)));
+        Assert.Empty(report.ItemRanking);
+    }
+
+    [Fact]
     public async Task Index_CountsUnclosedPastDays_ExcludingFuture()
     {
         var today = ManTingEats.Services.TaipeiTime.BusinessToday;

@@ -39,7 +39,29 @@
     </div>
 </div>
 
-<p class="text-muted">支出總額：<strong>$@Model.TotalAmount.ToString("F0")</strong></p>
+@* 總額放大＋分類小計（v35）：原本總額是一行灰字容易漏看；小計可點，直接篩選該分類（保留日期條件） *@
+<div class="card mb-4">
+    <div class="card-body">
+        <div class="text-muted small">@(Model.Category is { } selected ? $"{selected.ToDisplayText()} 支出總額" : "支出總額")</div>
+        <div class="expense-total">$@Model.TotalAmount.ToString("F0")</div>
+        @if (Model.CategoryTotals.Count > 0)
+        {
+            <div class="menu-filter-chips flex-wrap mt-3" aria-label="分類小計">
+                <a class="btn menu-filter-chip @(Model.Category is null ? "active" : "")"
+                   asp-action="Index" asp-route-start="@Model.Start?.ToString("yyyy-MM-dd")" asp-route-end="@Model.End?.ToString("yyyy-MM-dd")">
+                    全部 <span class="menu-filter-count">$@Model.CategoryTotals.Sum(t => t.Amount).ToString("F0")</span>
+                </a>
+                @foreach (var total in Model.CategoryTotals)
+                {
+                    <a class="btn menu-filter-chip @(Model.Category == total.Category ? "active" : "")"
+                       asp-action="Index" asp-route-start="@Model.Start?.ToString("yyyy-MM-dd")" asp-route-end="@Model.End?.ToString("yyyy-MM-dd")" asp-route-category="@total.Category">
+                        @total.Category.ToDisplayText() <span class="menu-filter-count">$@total.Amount.ToString("F0")</span>
+                    </a>
+                }
+            </div>
+        }
+    </div>
+</div>
 
 @if (Model.Results.TotalCount == 0)
 {

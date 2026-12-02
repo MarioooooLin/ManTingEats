@@ -250,6 +250,39 @@
     <div class="card-footer small text-muted">占比為占加料銷售總額（$@Model.AddOnSalesTotal.ToString("F0")）的比例。</div>
 </div>
 
+@* 外送品項份數（v35）：日結時照平台後台填寫；外送沒有單價資料，只列份數，不併入上方店內品項排行 *@
+<div class="card mb-4">
+    <div class="card-header">外送品項份數</div>
+    <div class="table-responsive">
+    <table class="table table-sm mb-0">
+        <thead>
+            <tr>
+                <th>品項</th>
+                <th class="text-end">Uber Eats</th>
+                <th class="text-end">foodpanda</th>
+                <th class="text-end">合計</th>
+            </tr>
+        </thead>
+        <tbody>
+            @if (Model.DeliveryItemSales.Count == 0)
+            {
+                <tr><td colspan="4" class="text-muted text-center py-3">此區間沒有登記外送品項份數</td></tr>
+            }
+            @foreach (var item in Model.DeliveryItemSales)
+            {
+                <tr>
+                    <td>@item.MenuItemName</td>
+                    <td class="text-end">@item.UberEatsQuantity</td>
+                    <td class="text-end">@item.FoodpandaQuantity</td>
+                    <td class="text-end fw-bold">@item.TotalQuantity</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    </div>
+    <div class="card-footer small text-muted">每個營業日取最後一次日結填寫的份數；尚未日結的日子不在內。</div>
+</div>
+
 @section Scripts {
     <script>
         // 品項排行摺疊（v31）：點分類列展開／收合；展開中的分類名稱存在 sessionStorage（只限這個分頁），

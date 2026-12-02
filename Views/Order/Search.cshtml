@@ -1,0 +1,115 @@
+@model ManTingEats.Models.OrderSearchViewModel
+@using ManTingEats.Services
+@{
+    ViewData["Title"] = "訂單查詢";
+    // 預設畫面起訖都帶入今天營業日，只改其中一端即可查區間；查詢時保留使用者的選擇（留空代表該端不限）
+    var startValue = Model.IsSearch ? Model.Start : TaipeiTime.BusinessToday;
+    var endValue = Model.IsSearch ? Model.End : TaipeiTime.BusinessToday;
+}
+
+@* 訂單查詢（v35 從訂單頁拆出）：今天全部訂單與歷史查詢，對帳或查問題時才用；營業中的開單、找單、結帳在訂單頁 *@
+<div class="page-header d-flex justify-content-between align-items-center">
+    <h1 class="mb-0">訂單查詢</h1>
+    <a asp-action="Index" class="btn btn-outline-secondary btn-lg">← 回訂單</a>
+</div>
+
+<div class="card mb-4">
+    <div class="card-body">
+        <form asp-action="Search" method="get" class="row g-2 align-items-end">
+            <div class="col-auto">
+                <label class="form-label">開始營業日</label>
+                <input type="date" name="start" value="@startValue?.ToString("yyyy-MM-dd")" class="form-control" />
+            </div>
+            <div class="col-auto">
+                <label class="form-label">結束營業日</label>
+                <input type="date" name="end" value="@endValue?.ToString("yyyy-MM-dd")" class="form-control" />
+            </div>
+            <div class="col-auto">
+                <label class="form-label">狀態</label>
+                <select name="status" class="form-select">
+                    <option value="">全部</option>
+                    @foreach (var value in Enum.GetValues<OrderStatus>())
+                    {
+                        <option value="@value" selected="@(Model.Status == value)">@value.ToDisplayText()</option>
+                    }
+                </select>
+            </div>
+            <div class="col-auto">
+                <button type="submit" class="btn btn-outline-primary">查詢</button>
+                <a asp-action="Search" class="btn btn-outline-secondary">清除</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+@if (!Model.IsSearch)
+{
+    <h2 class="h5 mb-3">今天最新 @ManTingEats.Controllers.OrderController.OrderListSize 筆</h2>
+}
+
+@if (Model.Results.TotalCount == 0)
+{
+    <p class="text-muted">@(Model.IsSearch ? "查無符合條件的訂單。" : "今天尚無訂單。")</p>
+}
+else
+{
+    <div class="card">
+        <div class="table-responsive">
+        <table class="table table-hover mb-0">
+            <thead>
+                <tr>
+                    <th>編號</th>
+                    <th>通路</th>
+                    <th>桌號</th>
+                    <th>狀態</th>
+                    <th class="text-end">實收</th>
+                    <th>建立時間</th>
+                    <th class="text-end">操作</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var order in Model.Results.Items)
+                {
+                    var badgeClass = order.Status switch
+                    {
+                        OrderStatus.Open => "badge-soft-warning",
+                        OrderStatus.Completed => "badge-soft-success",
+                        OrderStatus.Voided => "badge-soft-secondary",
+                        _ => "badge-soft-secondary"
+                    };
+                    var channelBadgeClass = order.Channel == OrderChannel.DineIn ? "badge-soft-primary" : "badge-soft-info";
+                    @* 整列可點（v25）：iPad 上不必瞄準右側「查看」小按鈕；連結保留給鍵盤與輔助工具 *@
+                    <tr class="row-link" data-href="@Url.Action("Details", new { id = order.Id })">
+                        <td>#@order.DailyNumber</td>
+                        <td><span class="badge @channelBadgeClass">@order.Channel.ToDisplayText()</span></td>
+                        <td>@(order.TableNumber ?? "-")</td>
+                        <td>
+                            <span class="badge @badgeClass">@order.Status.ToDisplayText()</span>
+                            @* 手機點餐不出單（v14），標示讓 iPad 知道哪張單要按「確認訂單」 *@
+                            @if (Model.PendingPrintCounts.TryGetValue(order.Id, out var pendingPrintCount))
+                            {
+                                <span class="badge bg-danger">待出單 @pendingPrintCount 份</span>
+                            }
+                        </td>
+                        <td class="text-end">
+                            $@order.AmountDue.ToString("F0")
+                            @if (order.DiscountAmount > 0)
+                            {
+                                <div class="small text-muted">原價 $@order.TotalAmount.ToString("F0")，折 $@order.DiscountAmount.ToString("F0")</div>
+                            }
+                        </td>
+                        <td>@order.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</td>
+                        <td class="text-end text-nowrap">
+                            <a asp-action="Details" asp-route-id="@order.Id" class="btn btn-outline-secondary">查看</a>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        </div>
+    </div>
+    @if (Model.IsSearch)
+    {
+        <partial name="_Pagination" model="Model.Results" />
+    }
+}

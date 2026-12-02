@@ -22,9 +22,24 @@
         {
             <span class="fs-5 fw-bold">桌號 @order.TableNumber</span>
         }
+        @if (order.Status == OrderStatus.Open)
+        {
+            <partial name="_PageHelpToggle" />
+        }
     </div>
     <span class="badge @badgeClass fs-6">@order.Status.ToDisplayText()</span>
 </div>
+@if (order.Status == OrderStatus.Open)
+{
+    @await Html.PartialAsync("_PageHelp", new[]
+    {
+        "點左邊菜單的品項，會加到右邊的<strong>本次點餐</strong>；一般品項點幾下就加幾份。",
+        "可選辣度、加料的品項會跳出設定面板，選好後按<strong>加入清單</strong>。",
+        "清單確認好後按<strong>送出並出單</strong>，廚房單會自動印出。用手機點的單不會出單，要到 iPad 按<strong>確認訂單</strong>。",
+        "內用出完單會回到訂單列表，等客人吃完再來結帳；外帶出完單會直接跳出結帳視窗。",
+        "結帳：按<strong>結帳</strong>，收剛好就按<strong>收剛好，直接結帳</strong>；要找零就輸入收款金額，要打折、抹零就按<strong>給折扣</strong>。"
+    })
+}
 
 @if (order.Status != OrderStatus.Open)
 {
@@ -85,6 +100,18 @@
                     {
                         @* 依查詢的排序分組（分類的排序值），GroupBy 保留第一次出現的順序 *@
                         var categories = Model.ActiveMenuItems.GroupBy(m => m.CategoryId).ToList();
+                        @* 品項編號快速輸入（v35）：照紙本點單上的編號直接輸入，不必切分類找品項；有設定編號的品項才會出現 *@
+                        @if (Model.ActiveMenuItems.Any(m => m.Code is not null))
+                        {
+                            <form class="order-code-entry mb-3" id="codeEntryForm" autocomplete="off">
+                                <div class="input-group input-group-lg">
+                                    <label class="input-group-text fw-bold" for="codeEntryInput">編號</label>
+                                    <input type="text" inputmode="numeric" id="codeEntryInput" class="form-control" placeholder="例：12，兩份打 12*2" />
+                                    <button type="submit" class="btn btn-primary px-4">加入</button>
+                                </div>
+                                <div class="small mt-1" id="codeEntryMessage" aria-live="polite"></div>
+                            </form>
+                        }
                         <ul class="nav nav-pills mb-3 order-category-pills">
                             @{ var isFirstCategory = true; }
                             @foreach (var group in categories)
@@ -110,10 +137,16 @@
                                             var isCustomized = menuItem.SupportsAddOns || menuItem.SupportsSpiceLevel;
                                             <div class="col" data-menu-item-id="@menuItem.Id">
                                                 <button type="button" class="btn btn-outline-primary w-100 py-3 position-relative menu-item-card"
-                                                        data-id="@menuItem.Id" data-name="@menuItem.Name" data-price="@menuItem.Price.ToString("F0")" data-category-id="@menuItem.CategoryId"
+                                                        data-id="@menuItem.Id" data-name="@menuItem.Name" data-price="@menuItem.Price.ToString("F0")" data-category-id="@menuItem.CategoryId" data-code="@menuItem.Code"
                                                         data-supports-addons="@menuItem.SupportsAddOns.ToString().ToLowerInvariant()"
                                                         data-supports-spice="@menuItem.SupportsSpiceLevel.ToString().ToLowerInvariant()">
-                                                    <div class="fw-bold">@menuItem.Name</div>
+                                                    <div class="fw-bold">
+                                                        @if (menuItem.Code is not null)
+                                                        {
+                                                            <span class="menu-item-code">@menuItem.Code</span>
+                                                        }
+                                                        @menuItem.Name
+                                                    </div>
                                                     <div class="small text-muted">$@menuItem.Price.ToString("F0")</div>
                                                     @if (isCustomized)
                                                     {
@@ -348,25 +381,27 @@
     @* 外帶出單成功後自動打開（v16），由 MarkPrinted 帶 AutoCheckout 標記；讀一次即消失，重新整理不會再跳出 *@
     <div class="modal fade" id="checkoutModal" tabindex="-1" aria-labelledby="checkoutModalTitle" aria-hidden="true"
          data-auto-open="@((TempData["AutoCheckout"] is true && unprintedCount == 0).ToString().ToLowerInvariant())">
-        <div class="modal-dialog modal-dialog-centered">
+        @* 版面精簡（v35）：原本單欄由上往下排，展開折扣後要往下捲才按得到結帳；
+           改為寬視窗兩欄（左收款、右折扣），「收剛好」「確認結帳」固定在視窗底部，內容再多也不必捲動找按鈕 *@
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg">
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title" id="checkoutModalTitle">結帳 — 訂單 #@order.DailyNumber</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="關閉"></button>
                 </div>
+                @* 單一表單：「收剛好」與「確認結帳」都送出同一份資料，折扣欄位（v8）才能一併帶到後端；表單包住內容與底部按鈕列 *@
+                <form asp-action="Checkout" asp-route-id="@order.Id" method="post" id="checkoutForm" data-total="@totalText" class="checkout-form">
                 <div class="modal-body">
-                    @* 單一表單：「收剛好」與「確認結帳」都送出同一份資料，折扣欄位（v8）才能一併帶到後端 *@
-                    <form asp-action="Checkout" asp-route-id="@order.Id" method="post" id="checkoutForm" data-total="@totalText">
                         <div class="text-center mb-3">
-                            <div class="text-muted">應收</div>
-                            <div class="text-muted text-decoration-line-through" id="originalTotal" hidden>$@totalText</div>
-                            <div class="display-5 fw-bold text-brand" id="dueDisplay">$@totalText</div>
+                            <span class="text-muted me-2">應收</span>
+                            <span class="text-muted text-decoration-line-through me-2" id="originalTotal" hidden>$@totalText</span>
+                            <span class="display-6 fw-bold text-brand" id="dueDisplay">$@totalText</span>
                             <div class="text-muted small">結帳後將無法再加點</div>
                         </div>
 
-                        <div class="text-center mb-3">
-                            <button type="button" class="btn btn-outline-secondary btn-sm" id="btnToggleDiscount">給折扣</button>
-                        </div>
+                        <div class="row g-3">
+                        <div class="col-lg-6 order-lg-2">
+                        <button type="button" class="btn btn-outline-secondary w-100 mb-2" id="btnToggleDiscount">給折扣</button>
 
                         @* 折扣（v8）：改收金額／打折／抹零都換算成折扣後應收金額，以 discountedAmount 送出；收起時該欄位停用、不送出 *@
                         <div class="border rounded p-3 mb-3" id="discountSection" hidden>
@@ -400,19 +435,22 @@
                             <input type="hidden" name="discountedAmount" id="discountedAmount" disabled />
                             <button type="button" class="btn btn-link btn-sm px-0" id="btnCancelDiscount">取消折扣</button>
                         </div>
+                        </div>
 
-                        <button type="button" class="btn btn-success btn-lg btn-touch w-100" id="btnExact">收剛好，直接結帳</button>
-
-                        <hr />
-
-                        <label for="receivedAmount" class="form-label">或輸入收到的金額</label>
+                        <div class="col-lg-6 order-lg-1">
+                        <label for="receivedAmount" class="form-label">要找零時，選擇或輸入收到的金額</label>
                         <div class="d-flex flex-wrap gap-2 mb-2" id="quickAmounts"></div>
                         <input type="number" inputmode="numeric" name="receivedAmount" id="receivedAmount" class="form-control form-control-lg"
                                min="0" max="@ManTingEats.Services.CashPayment.MaxReceivedAmount.ToString("F0")" step="1" placeholder="收到金額" />
-                        <div id="changeDisplay" class="fs-3 fw-bold text-center mt-3 text-muted">請選擇或輸入金額</div>
-                        <button type="submit" id="btnConfirmCheckout" class="btn btn-primary btn-lg btn-touch w-100 mt-3" disabled>確認結帳</button>
-                    </form>
+                        <div id="changeDisplay" class="fs-3 fw-bold text-center mt-2 text-muted">請選擇或輸入金額</div>
+                        </div>
+                        </div>
                 </div>
+                <div class="modal-footer checkout-footer">
+                    <button type="button" class="btn btn-success btn-lg btn-touch flex-fill" id="btnExact">收剛好，直接結帳</button>
+                    <button type="submit" id="btnConfirmCheckout" class="btn btn-primary btn-lg btn-touch flex-fill" disabled>確認結帳（找零）</button>
+                </div>
+                </form>
             </div>
         </div>
     </div>
@@ -956,6 +994,40 @@
             document.getElementById('cartEmptyHint').hidden = cart.length > 0;
         }
 
+        // 品項編號快速輸入（v35）：「12」加 1 份、「12*2」（或 12x2、12 2）加 2 份；沿用點卡片的流程，
+        // 一般品項等同連點 N 下，客製化品項打開面板並帶入份數，選完辣度、加料再按「加入清單」
+        var codeEntryForm = document.getElementById('codeEntryForm');
+        if (codeEntryForm) {
+            var codeEntryInput = document.getElementById('codeEntryInput');
+            var codeEntryMessage = document.getElementById('codeEntryMessage');
+            codeEntryForm.addEventListener('submit', function (e) {
+                e.preventDefault();
+                var match = codeEntryInput.value.trim().match(/^(\d+)(?:\s*[*xX×\s]\s*(\d+))?$/);
+                var card = match && document.querySelector('.menu-item-card[data-code="' + parseInt(match[1], 10) + '"]');
+                if (!card) {
+                    codeEntryMessage.className = 'small mt-1 text-danger';
+                    codeEntryMessage.textContent = match ? '找不到編號 ' + match[1] + ' 的品項' : '請輸入編號，例如 12 或 12*2';
+                    codeEntryInput.select();
+                    return;
+                }
+                var servings = Math.min(Math.max(parseInt(match[2] || '1', 10) || 1, 1), @ManTingEats.Models.Commands.OrderLimits.MaxQuantity);
+                var isCustomized = card.dataset.supportsAddons === 'true' || card.dataset.supportsSpice === 'true';
+                codeEntryInput.value = '';
+                codeEntryMessage.className = 'small mt-1 text-success';
+                if (isCustomized) {
+                    card.click();
+                    var quantityInput = document.getElementById('customizeQuantity');
+                    quantityInput.value = servings;
+                    quantityInput.dispatchEvent(new Event('input'));
+                    codeEntryMessage.textContent = card.dataset.name + '：請選擇辣度／加料後按「加入清單」';
+                } else {
+                    for (var n = 0; n < servings; n++) { card.click(); }
+                    codeEntryMessage.textContent = '已加入 ' + card.dataset.name + ' x' + servings;
+                    codeEntryInput.focus();
+                }
+            });
+        }
+
         document.querySelectorAll('.menu-item-card').forEach(function (btn) {
             btn.addEventListener('click', function () {
                 var isCustomized = this.dataset.supportsAddons === 'true' || this.dataset.supportsSpice === 'true';
@@ -1178,21 +1250,29 @@
         // 站內連結與其他表單（確認訂單、移除品項等）用 confirm 詢問，iPad Safari 也有效；
         // 重新整理、關閉分頁則靠 beforeunload（iPad Safari 不一定會跳出，屬瀏覽器限制）
         var leaveMessage = '本次點餐清單尚未送出，離開後清單會消失。確定要離開？';
+        // 已在上面的確認框按「確定」時，接著離開頁面不再觸發 beforeunload 的第二次詢問（v35：原本會連跳兩次）
+        var leaveConfirmed = false;
+        function confirmLeave() {
+            leaveConfirmed = confirm(leaveMessage);
+            return leaveConfirmed;
+        }
         document.addEventListener('click', function (event) {
             var link = event.target.closest('a[href]');
-            if (link && cart.length > 0 && !link.getAttribute('href').startsWith('#') && !confirm(leaveMessage)) {
+            if (link && cart.length > 0 && !link.getAttribute('href').startsWith('#') && !confirmLeave()) {
                 event.preventDefault();
             }
         }, true);
         // 捕獲階段先執行，取消時其他表單的 onsubmit 與下方的防連點都不會觸發
         document.addEventListener('submit', function (event) {
-            if (event.target !== cartForm && event.target !== customizeForm && cart.length > 0 && !confirm(leaveMessage)) {
+            // 編號快速輸入（v35）只在頁面內加入清單、不會離開，不需詢問
+            if (event.target !== cartForm && event.target !== customizeForm && event.target.id !== 'codeEntryForm'
+                && cart.length > 0 && !confirmLeave()) {
                 event.preventDefault();
                 event.stopImmediatePropagation();
             }
         }, true);
         window.addEventListener('beforeunload', function (event) {
-            if (cart.length > 0 && !cartSubmitting) {
+            if (cart.length > 0 && !cartSubmitting && !leaveConfirmed) {
                 event.preventDefault();
                 event.returnValue = '';
             }

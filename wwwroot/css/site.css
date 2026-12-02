@@ -133,25 +133,6 @@ body {
   font-weight: 600;
 }
 
-/* Dashboard 卡片 */
-.dashboard-card {
-  border: 1px solid #eee;
-  border-radius: var(--surface-radius);
-  box-shadow: var(--surface-shadow-sm);
-  transition: transform .15s ease, box-shadow .15s ease;
-}
-
-/* 說明文字行數不同時，按鈕仍固定貼齊卡片底部，讓同一列按鈕對齊 */
-.dashboard-card .card-body {
-  display: flex;
-  flex-direction: column;
-}
-
-.dashboard-card .card-body > .btn {
-  margin-top: auto;
-  align-self: flex-start;
-}
-
 /* 隱私權政策等長文頁面：章節標題與段落間距 */
 .privacy-content h2 {
   font-size: 1.15rem;
@@ -164,34 +145,6 @@ body {
 .privacy-content p,
 .privacy-content li {
   line-height: 1.8;
-}
-
-.dashboard-card:hover {
-  transform: translateY(-3px);
-  box-shadow: var(--surface-shadow-md);
-}
-
-/* 整張卡片可點擊（stretched-link）：iPad 沒有滑鼠移過的效果，以按下時微縮給觸控回饋 */
-.dashboard-card:active {
-  transform: translateY(-1px) scale(.99);
-}
-
-.dashboard-card .card-icon {
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  background: var(--brand-primary-light);
-  color: var(--brand-primary-darker);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 1.25rem;
-  margin-bottom: .75rem;
-}
-
-.dashboard-card.card-highlight {
-  border-color: var(--brand-primary);
-  background: linear-gradient(180deg, var(--brand-primary-light) 0%, #fff 140px);
 }
 
 /* 點餐頁品項卡片 / 數量步進器 */
@@ -431,7 +384,7 @@ body {
   gap: 1rem;
 }
 
-/* 加料管理：卡片樣式，比照 dashboard-card 質感 */
+/* 加料管理：卡片樣式 */
 .addon-card {
   border: 1px solid #eee;
   border-radius: var(--surface-radius);
@@ -820,6 +773,143 @@ tr.row-link > td {
   min-height: 44px;
   flex: 1 1 14rem;
   max-width: 22rem;
+}
+
+/* 頁面使用說明（v35）：標題旁的小按鈕，點開才顯示步驟 */
+.page-help-toggle {
+  min-height: 44px;
+  padding: .2rem .75rem;
+  border-radius: 999px;
+  border: 1px solid var(--brand-primary);
+  color: var(--brand-primary-darker);
+  background: var(--brand-primary-light);
+  font-size: .9rem;
+  font-weight: 600;
+}
+
+.page-help-toggle[aria-expanded="true"] {
+  background: var(--brand-primary);
+  color: #fff;
+}
+
+.page-help {
+  background: #fffdf7;
+  border-color: var(--brand-primary-light);
+}
+
+.page-help ol {
+  padding-left: 1.25rem;
+}
+
+.page-help li + li {
+  margin-top: .35rem;
+}
+
+/* 訂單頁未結帳區塊（v35）：黃底＋左側色條，和下方已結帳清單明顯區隔 */
+.open-orders-title {
+  font-size: 1.35rem;
+  font-weight: 700;
+}
+
+.list-group-item.open-order-item {
+  background: #fffbeb;
+  border-left: 6px solid var(--bs-warning);
+}
+
+.list-group-item.open-order-item:hover,
+.list-group-item.open-order-item:focus {
+  background: #fef3c7;
+}
+
+/* 未結帳列的「結帳」按鈕疊在整列連結（stretched-link）之上，才點得到按鈕本身 */
+.open-order-checkout {
+  position: relative;
+  z-index: 2;
+  min-width: 5.5rem;
+}
+
+/* 結帳視窗（v35）：表單包住內容與底部按鈕列，需維持 modal 的直向 flex 版面，內容區才會自己捲動、按鈕列固定在底部 */
+.checkout-form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.checkout-footer {
+  flex-wrap: nowrap;
+  gap: .5rem;
+}
+
+/* 今日概況（v35，店長首頁）：數字卡片，可點進對應頁面；有待處理的事以黃／紅標出 */
+.overview-card {
+  color: inherit;
+  border-left: 6px solid var(--bs-border-color);
+}
+
+.overview-card:active {
+  background: var(--brand-primary-light);
+}
+
+.overview-card-warning {
+  border-left-color: var(--bs-warning);
+  background: #fffbeb;
+}
+
+.overview-card-danger {
+  border-left-color: var(--bs-danger);
+  background: #fff5f5;
+}
+
+.overview-value {
+  font-size: 1.9rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+/* 品項編號（v35）：點餐卡片與菜單管理品名前的小號碼牌，與紙本點單對照 */
+.menu-item-code {
+  display: inline-block;
+  min-width: 1.8em;
+  padding: 0 .35em;
+  margin-right: .25rem;
+  border-radius: .35rem;
+  background: var(--brand-primary-darker);
+  color: #fff;
+  font-size: .85em;
+  font-weight: 700;
+  text-align: center;
+}
+
+.order-code-entry {
+  max-width: 26rem;
+}
+
+.order-code-entry .form-control,
+.order-code-entry .btn,
+.order-code-entry .input-group-text {
+  min-height: 56px;
+  font-size: 1.25rem;
+}
+
+/* 依單號找單（v35）：輸入框放大，iPad 上好點 */
+.order-find {
+  max-width: 28rem;
+}
+
+.order-find .form-control,
+.order-find .btn,
+.order-find .input-group-text {
+  min-height: 56px;
+  font-size: 1.35rem;
+}
+
+/* 支出總額（v35）；分類小計沿用上方 .menu-filter-chip 膠囊樣式 */
+.expense-total {
+  font-size: 2rem;
+  font-weight: 700;
+  color: var(--brand-primary-darker);
+  line-height: 1.2;
 }
 
 .menu-item-tags {

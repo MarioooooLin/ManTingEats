@@ -264,6 +264,58 @@ public sealed class DailyClosingControllerTests : IDisposable
         Assert.Equal(200m, model.Form.FoodpandaPayout);
     }
 
+    // ── 外送品項份數（v35） ─────────────────────────────────────
+
+    [Fact]
+    public async Task Close_DeliveryItems_SavesOnlyFilledRowsOfExistingItems()
+    {
+        var result = await CreateController().Close(Command(counted: 15000m) with
+        {
+            DeliveryItems =
+            [
+                new DeliveryItemQuantity(SimpleItemId, 3, null),
+                new DeliveryItemQuantity(CustomItemId, null, null),   // 沒填：不存
+                new DeliveryItemQuantity(InactiveItemId, 0, 2),       // 下架品項有份數仍要存
+                new DeliveryItemQuantity(9999, 5, 5)                  // 不存在的品項：略過
+            ]
+        });
+
+        Assert.IsType<RedirectToActionResult>(result);
+        using var db = _host.CreateDbContext();
+        var items = db.DailyClosingDeliveryItems.OrderBy(i => i.MenuItemId).ToList();
+        Assert.Equal([(SimpleItemId, 3, 0), (InactiveItemId, 0, 2)], items.Select(i => (i.MenuItemId, i.UberEatsQuantity, i.FoodpandaQuantity)));
+    }
+
+    [Fact]
+    public async Task Index_Reclose_PrefillsDeliveryItemsAndListsFilledInactiveItem()
+    {
+        await CreateController().Close(Command(counted: 15000m) with
+        {
+            DeliveryItems = [new DeliveryItemQuantity(InactiveItemId, 4, 1)]
+        });
+
+        var model = await IndexAsync();
+
+        var prefilled = Assert.Single(model.Form.DeliveryItems!);
+        Assert.Equal((InactiveItemId, 4, 1), (prefilled.MenuItemId, prefilled.UberEatsQuantity!.Value, prefilled.FoodpandaQuantity!.Value));
+        Assert.Contains(model.DeliveryMenuItems, m => m.Id == InactiveItemId);   // 已填份數的下架品項仍列出
+        Assert.Contains(model.DeliveryMenuItems, m => m.Id == SimpleItemId);
+    }
+
+    [Fact]
+    public async Task Close_RecloseOnlyDeliveryItemsChanged_NoNoteNeeded()
+    {
+        await CreateController().Close(Command(counted: 15000m));
+
+        var result = await CreateController().Close(Command(counted: 15000m) with
+        {
+            DeliveryItems = [new DeliveryItemQuantity(SimpleItemId, 2, 1)]
+        });
+
+        Assert.IsType<RedirectToActionResult>(result);
+        Assert.Equal("補填外送", LoadClosings()[1].Note);
+    }
+
     // ── 補填外送（v24） ─────────────────────────────────────────
 
     [Fact]

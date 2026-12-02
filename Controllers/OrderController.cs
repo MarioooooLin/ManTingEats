@@ -32,10 +32,72 @@ public sealed class OrderController : Controller
     public const int OrderListSize = 10;
 
     /// <summary>
-    /// 未帶任何查詢條件時為預設畫面：今天營業日最新 10 筆，不分結帳狀態、依時間倒序、不分頁（v11）。
-    /// 帶了營業日區間或狀態任一條件即為查詢，結果每頁 10 筆分頁。
+    /// 訂單工作頁（v35）：營業中只看這頁——一鍵開單、依單號找單、未結帳（可直接結帳）。
+    /// 今天全部訂單與歷史查詢移到 <see cref="Search"/>，營業中的畫面不再被已結帳的單拉長。
     /// </summary>
     public async Task<IActionResult> Index(DateTime? start, DateTime? end, OrderStatus? status, int page = 1)
+    {
+        // 舊的查詢網址（v34 以前查詢表單送到這裡）仍可用：帶查詢條件時轉到訂單查詢頁
+        if (start.HasValue || end.HasValue || status.HasValue)
+        {
+            return RedirectToAction(nameof(Search), new { start = start?.ToString("yyyy-MM-dd"), end = end?.ToString("yyyy-MM-dd"), status, page });
+        }
+
+        var openOrders = await OpenOrdersAsync();
+        return View(new OrderIndexViewModel
+        {
+            OpenOrders = openOrders,
+            PendingPrintCounts = await PendingPrintCountsAsync(openOrders)
+        });
+    }
+
+    /// <summary>
+    /// 依單號找單（v35）：客人報單號加點或結帳時直接輸入，不必在列表裡找。
+    /// 單號每個營業日重來，先找未結帳的（同號以最新的為準），沒有再找今天營業日的單。
+    /// </summary>
+    public async Task<IActionResult> Find(int? number)
+    {
+        if (number is not > 0)
+        {
+            TempData["Error"] = "請輸入單號。";
+            return RedirectToAction(nameof(Index));
+        }
+
+        var todayStartUtc = TaipeiTime.BusinessDayStartUtc(TaipeiTime.BusinessToday);
+        var orderId = await _db.Orders
+                .Where(o => o.DailyNumber == number && o.Status == OrderStatus.Open)
+                .OrderByDescending(o => o.CreatedAt)
+                .Select(o => (int?)o.Id)
+                .FirstOrDefaultAsync()
+            ?? await _db.Orders
+                .Where(o => o.DailyNumber == number && o.CreatedAt >= todayStartUtc)
+                .OrderByDescending(o => o.CreatedAt)
+                .Select(o => (int?)o.Id)
+                .FirstOrDefaultAsync();
+        if (orderId is null)
+        {
+            TempData["Error"] = $"找不到 #{number}：沒有這個單號的未結帳訂單，今天也沒有這張單。";
+            return RedirectToAction(nameof(Index));
+        }
+
+        return RedirectToAction(nameof(Details), new { id = orderId });
+    }
+
+    /// <summary>
+    /// 未結帳列表的「結帳」（v35）：內用吃完要結帳時少點一次，直接開訂單頁並打開結帳視窗
+    /// （沿用 v16 外帶自動結帳的 AutoCheckout 標記；仍有待出單品項時訂單頁不會自動打開，維持結帳前須出完單的規則）。
+    /// </summary>
+    public IActionResult StartCheckout(int id)
+    {
+        TempData["AutoCheckout"] = true;
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
+    /// <summary>
+    /// 訂單查詢（v35 從訂單頁拆出）：未帶查詢條件時為今天營業日最新 10 筆，不分結帳狀態、依時間倒序、不分頁（v11）。
+    /// 帶了營業日區間或狀態任一條件即為查詢，結果每頁 10 筆分頁。
+    /// </summary>
+    public async Task<IActionResult> Search(DateTime? start, DateTime? end, OrderStatus? status, int page = 1)
     {
         var isSearch = start.HasValue || end.HasValue || status.HasValue;
         var todayStartUtc = TaipeiTime.BusinessDayStartUtc(TaipeiTime.BusinessToday);
@@ -49,13 +111,10 @@ public sealed class OrderController : Controller
                 .Take(OrderListSize);
 
             var todayResults = await PagedList<Order>.CreateAsync(todayOrders, 1, OrderListSize);
-            var defaultOpenOrders = await OpenOrdersAsync();
             return View(new OrderSearchViewModel
             {
                 Results = todayResults,
-                OpenOrders = defaultOpenOrders,
-                OpenCount = defaultOpenOrders.Count,
-                PendingPrintCounts = await PendingPrintCountsAsync(todayResults.Items.Concat(defaultOpenOrders))
+                PendingPrintCounts = await PendingPrintCountsAsync(todayResults.Items)
             });
         }
 
@@ -84,7 +143,6 @@ public sealed class OrderController : Controller
             .ThenByDescending(o => o.Id);
 
         var results = await PagedList<Order>.CreateAsync(ordered, page, OrderListSize);
-        var openOrders = await OpenOrdersAsync();
         return View(new OrderSearchViewModel
         {
             IsSearch = true,
@@ -92,16 +150,13 @@ public sealed class OrderController : Controller
             End = end,
             Status = status,
             Results = results,
-            OpenOrders = openOrders,
-            OpenCount = openOrders.Count,
-            PendingPrintCounts = await PendingPrintCountsAsync(results.Items.Concat(openOrders))
+            PendingPrintCounts = await PendingPrintCountsAsync(results.Items)
         });
     }
 
     /// <summary>
-    /// 所有未結帳訂單（v19），不限營業日、不受最新 10 筆限制，先開的在前。
-    /// 沒有桌號安排後，加點與結帳都靠客人報單號找單；生意好時未結帳單可能被擠出「最新 10 筆」，因此固定列在列表最上方。
-    /// 查詢模式也照常顯示：查詢多半是查以前的單，但店員隨時可能要回來處理現場的未結帳單。
+    /// 所有未結帳訂單（v19），不限營業日、不受筆數限制，先開的在前。
+    /// 沒有桌號安排後，加點與結帳都靠客人報單號找單，因此全部列在訂單工作頁。
     /// </summary>
     private async Task<List<Order>> OpenOrdersAsync() =>
         await _db.Orders

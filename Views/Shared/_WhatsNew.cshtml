@@ -1,0 +1,45 @@
+@* 改版通知（v35）：改版後每台裝置第一次開啟時顯示一次，按「知道了」就不再出現。
+   店長反映常不知道哪裡變了；每次部署畫面或流程有變動時，更新 WhatsNewVersion 與下方內容（只寫店員需要知道的變化）。
+   已讀記在該裝置的 localStorage：換裝置或清除網站資料會再顯示一次，不影響使用 *@
+@{
+    const string WhatsNewVersion = "v35";
+    var items = new[]
+    {
+        "登入後直接到<strong>訂單</strong>頁，點左上角 ManTingEats 也會回到訂單頁；選單拿掉「首頁」，店長多了<strong>今日概況</strong>。",
+        "訂單頁只留<strong>開單、找單、未結帳</strong>；已結帳和以前的單改到右上角的<strong>訂單查詢</strong>。",
+        "客人報單號時，在<strong>單號</strong>輸入框打號碼按<strong>找單</strong>，直接進那張單。",
+        "內用吃完要結帳：未結帳列表右邊直接按<strong>結帳</strong>。",
+        "結帳視窗改成左右兩欄，<strong>收剛好</strong>和<strong>確認結帳</strong>固定在最下面。",
+        "有單還沒出單時，每頁最上面會出現紅色提醒，點單號進去出單。",
+        "點餐頁可以直接輸入<strong>品項編號</strong>快速加入（店長在菜單管理設定編號）。",
+        "日結可以登記<strong>外送品項份數</strong>；支出頁顯示總額和各分類小計。",
+        "訂單、點餐、日結頁標題旁有<strong>？說明</strong>，忘記怎麼用時點開看。"
+    };
+}
+<div class="alert alert-info whats-new" id="whatsNew" data-version="@WhatsNewVersion" role="status" hidden>
+    <div class="fw-bold mb-1">📢 本次更新</div>
+    <ul class="mb-2">
+        @foreach (var item in items)
+        {
+            @* 內容為上方寫死的字串（可含 <strong>），不含使用者輸入 *@
+            <li>@Html.Raw(item)</li>
+        }
+    </ul>
+    <button type="button" class="btn btn-primary" id="whatsNewDismiss">知道了</button>
+</div>
+<script>
+    (() => {
+        const box = document.getElementById('whatsNew');
+        const key = 'whatsNew.seen';
+        let seen = null;
+        try { seen = localStorage.getItem(key); } catch { }
+        if (seen === box.dataset.version) {
+            return;
+        }
+        box.hidden = false;
+        document.getElementById('whatsNewDismiss').addEventListener('click', () => {
+            box.hidden = true;
+            try { localStorage.setItem(key, box.dataset.version); } catch { }
+        });
+    })();
+</script>

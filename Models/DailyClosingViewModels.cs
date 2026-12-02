@@ -24,6 +24,9 @@ public sealed class DailyClosingViewModel
 
     public required CloseDayCommand Form { get; init; }
 
+    /// <summary>外送品項份數表要列的品項（v35）：上架品項＋表單中已有份數的下架品項，依分類順序。</summary>
+    public IReadOnlyList<MenuItem> DeliveryMenuItems { get; init; } = [];
+
     public bool IsReclose => LatestClosing is not null;
 }
 

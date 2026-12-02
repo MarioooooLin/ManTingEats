@@ -1,91 +1,95 @@
-﻿@{
-    ViewData["Title"] = "首頁";
+@model ManTingEats.Models.TodayOverviewViewModel
+@{
+    ViewData["Title"] = "今日概況";
 }
 
-@if (User.Identity?.IsAuthenticated == true)
-{
-    // 員工只能使用訂單、訂位（v7）與日結（v13），首頁不顯示店長限定功能的卡片
-    // 卡片內按鈕加上 Bootstrap 的 stretched-link：整張卡片都可點擊，iPad 上比只點按鈕好按；按鈕保留作為可點擊的提示
-    var isManager = User.IsInRole(AppRoles.Manager);
-    <div class="page-header">
-        <h1>歡迎回來，@User.Identity.Name</h1>
-        <p class="text-muted">ManTingEats 內部管理後台</p>
-    </div>
+@* 今日概況（v35，店長首頁）：取代原本重複選單的功能卡片；數字卡片可點進對應頁面，有待處理的事以顏色標出 *@
+<div class="page-header">
+    <h1 class="mb-0">今日概況</h1>
+    <p class="text-muted mb-0">營業日 @Model.BusinessDate.ToString("yyyy-MM-dd")（06:00 切換）</p>
+</div>
 
-    <div class="row row-cols-1 row-cols-sm-2 row-cols-xl-3 g-3">
-        <div class="col">
-            <div class="card dashboard-card card-highlight h-100">
-                <div class="card-body">
-                    <div class="card-icon">🧾</div>
-                    <h5 class="card-title">訂單</h5>
-                    <p class="card-text text-muted">建立內用/外帶訂單、加點、結帳與作廢。</p>
-                    <a asp-controller="Order" asp-action="Index" class="btn btn-primary stretched-link">前往訂單</a>
-                </div>
-            </div>
-        </div>
-        @if (isManager)
-        {
-            <div class="col">
-                <div class="card dashboard-card h-100">
-                    <div class="card-body">
-                        <div class="card-icon">📋</div>
-                        <h5 class="card-title">菜單管理</h5>
-                        <p class="card-text text-muted">新增、編輯菜單品項與上下架狀態。</p>
-                        <a asp-controller="Menu" asp-action="Index" class="btn btn-primary stretched-link">前往菜單管理</a>
-                    </div>
-                </div>
-            </div>
-        }
-        <div class="col">
-            <div class="card dashboard-card h-100">
-                <div class="card-body">
-                    <div class="card-icon">📅</div>
-                    <h5 class="card-title">訂位記錄</h5>
-                    <p class="card-text text-muted">登記與查詢顧客訂位。</p>
-                    <a asp-controller="Reservation" asp-action="Index" class="btn btn-primary stretched-link">前往訂位記錄</a>
-                </div>
-            </div>
-        </div>
-        <div class="col">
-            <div class="card dashboard-card h-100">
-                <div class="card-body">
-                    <div class="card-icon">🧮</div>
-                    <h5 class="card-title">日結</h5>
-                    <p class="card-text text-muted">打烊時點收現金，與當天營收、支出對帳。</p>
-                    <a asp-controller="DailyClosing" asp-action="Index" class="btn btn-primary stretched-link">前往日結</a>
-                </div>
-            </div>
-        </div>
-        @if (isManager)
-        {
-            <div class="col">
-                <div class="card dashboard-card h-100">
-                    <div class="card-body">
-                        <div class="card-icon">💰</div>
-                        <h5 class="card-title">支出記錄</h5>
-                        <p class="card-text text-muted">記錄食材、水電、房租等營運支出。</p>
-                        <a asp-controller="Expense" asp-action="Index" class="btn btn-primary stretched-link">前往支出記錄</a>
-                    </div>
-                </div>
-            </div>
-            <div class="col">
-                <div class="card dashboard-card h-100">
-                    <div class="card-body">
-                        <div class="card-icon">📊</div>
-                        <h5 class="card-title">營收報表</h5>
-                        <p class="card-text text-muted">查看指定日期區間的營收、通路拆分與品項排行。</p>
-                        <a asp-controller="Report" asp-action="Index" class="btn btn-primary stretched-link">前往營收報表</a>
-                    </div>
-                </div>
-            </div>
-        }
-    </div>
-}
-else
+@if (!Model.PreviousDayClosed)
 {
-    <div class="text-center py-5">
-        <h1 class="display-5">ManTingEats</h1>
-        <p class="text-muted">請登入以使用管理後台。</p>
-        <a asp-controller="Account" asp-action="Login" class="btn btn-primary">前往登入</a>
+    <div class="alert alert-warning d-flex flex-wrap align-items-center gap-2">
+        <span>前一個營業日（@Model.BusinessDate.AddDays(-1).ToString("MM-dd")）還沒日結，外送數字也還沒填。</span>
+        <a asp-controller="DailyClosing" asp-action="Index" asp-route-date="@Model.BusinessDate.AddDays(-1).ToString("yyyy-MM-dd")" class="btn btn-warning">去日結</a>
     </div>
 }
+
+<div class="row row-cols-2 row-cols-lg-4 g-3 mb-4">
+    <div class="col">
+        <a asp-controller="Order" asp-action="Search" class="card overview-card h-100 text-decoration-none">
+            <div class="card-body">
+                <div class="text-muted">今日營收（店內）</div>
+                <div class="overview-value">$@Model.Revenue.ToString("F0")</div>
+                <div class="small text-muted">已結帳 @Model.CompletedOrderCount 張</div>
+            </div>
+        </a>
+    </div>
+    <div class="col">
+        <a asp-controller="Order" asp-action="Index" class="card overview-card h-100 text-decoration-none @(Model.OpenOrderCount > 0 ? "overview-card-warning" : "")">
+            <div class="card-body">
+                <div class="text-muted">未結帳</div>
+                <div class="overview-value">@Model.OpenOrderCount 張</div>
+                <div class="small text-muted">待收 $@Model.OpenOrderAmount.ToString("F0")</div>
+            </div>
+        </a>
+    </div>
+    <div class="col">
+        <a asp-controller="Order" asp-action="Index" class="card overview-card h-100 text-decoration-none @(Model.PendingPrintOrderCount > 0 ? "overview-card-danger" : "")">
+            <div class="card-body">
+                <div class="text-muted">待出單</div>
+                <div class="overview-value">@Model.PendingPrintOrderCount 張</div>
+                <div class="small text-muted">@(Model.PendingPrintOrderCount > 0 ? "廚房還沒收到，請出單" : "都已出單")</div>
+            </div>
+        </a>
+    </div>
+    <div class="col">
+        <a asp-controller="Expense" asp-action="Index" asp-route-start="@Model.BusinessDate.ToString("yyyy-MM-dd")" asp-route-end="@Model.BusinessDate.ToString("yyyy-MM-dd")" class="card overview-card h-100 text-decoration-none">
+            <div class="card-body">
+                <div class="text-muted">今日支出</div>
+                <div class="overview-value">$@Model.ExpenseTotal.ToString("F0")</div>
+                <div class="small text-muted">從抽屜付現金</div>
+            </div>
+        </a>
+    </div>
+</div>
+
+@* 今日訂位（v35）：營業日內的訂位依時間列出，方便備位；不顯示電話，需要聯絡時點進訂位記錄 *@
+<div class="card mb-4">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <span class="fw-bold">今日訂位 @Model.TodayReservations.Count 組@(Model.TodayReservations.Count > 0 ? $"，共 {Model.TodayReservationPartySize} 人" : "")</span>
+        <a asp-controller="Reservation" asp-action="Index" asp-route-date="@Model.BusinessDate.ToString("yyyy-MM-dd")" class="btn btn-outline-secondary">訂位記錄</a>
+    </div>
+    @if (Model.TodayReservations.Count == 0)
+    {
+        <div class="card-body text-muted">今天沒有訂位。</div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table mb-0">
+                <thead>
+                    <tr><th>時間</th><th>姓名</th><th class="text-end">人數</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var reservation in Model.TodayReservations)
+                    {
+                        <tr>
+                            <td class="fw-bold">@reservation.ReservedAt.ToString("HH:mm")</td>
+                            <td>@reservation.CustomerName</td>
+                            <td class="text-end">@reservation.PartySize 人</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+<div class="d-flex flex-wrap gap-2">
+    <a asp-controller="Order" asp-action="Index" class="btn btn-primary btn-lg">前往訂單</a>
+    <a asp-controller="DailyClosing" asp-action="Index" class="btn btn-outline-secondary btn-lg">日結</a>
+    <a asp-controller="Report" asp-action="Index" class="btn btn-outline-secondary btn-lg">營收報表</a>
+</div>

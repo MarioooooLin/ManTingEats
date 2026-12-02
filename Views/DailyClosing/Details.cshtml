@@ -49,6 +49,21 @@
                             <tr class="fw-bold"><td>總營業額（含店內）</td><td></td><td class="text-end">$@closing.TotalSales.ToString("F0")</td><td></td></tr>
                         </tbody>
                     </table>
+                    @if (closing.DeliveryItems.Count > 0)
+                    {
+                        @* 外送品項份數（v35） *@
+                        <table class="table table-sm mt-3 mb-0">
+                            <thead>
+                                <tr><th>外送品項</th><th class="text-end">Uber Eats</th><th class="text-end">foodpanda</th><th class="text-end">合計</th></tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var item in closing.DeliveryItems.OrderByDescending(i => i.UberEatsQuantity + i.FoodpandaQuantity).ThenBy(i => i.MenuItem!.Name))
+                                {
+                                    <tr><td>@item.MenuItem!.Name</td><td class="text-end">@item.UberEatsQuantity</td><td class="text-end">@item.FoodpandaQuantity</td><td class="text-end">@(item.UberEatsQuantity + item.FoodpandaQuantity)</td></tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
                 </div>
                 <div class="col-md-6">
                     <table class="table table-sm mb-0">

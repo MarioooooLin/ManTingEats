@@ -38,6 +38,6 @@ dotnet test
 
 ## 專案文件
 
-- [.github/copilot-instructions.md](.github/copilot-instructions.md) — 開發規範與 AI 協作準則
+- [.github/DEVELOPMENT.md](.github/DEVELOPMENT.md) — 開發規範與 AI 協作準則
 - [.github/BRIEFING.md](.github/BRIEFING.md) — 專案定位、技術棧、開發階段
 - [.github/MEMORY.md](.github/MEMORY.md) — 重要決策與變更紀錄

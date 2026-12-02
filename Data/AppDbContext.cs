@@ -20,6 +20,7 @@ public sealed class AppDbContext : DbContext
     public DbSet<AddOn> AddOns => Set<AddOn>();
     public DbSet<OrderItemAddOn> OrderItemAddOns => Set<OrderItemAddOn>();
     public DbSet<DailyClosing> DailyClosings => Set<DailyClosing>();
+    public DbSet<DailyClosingDeliveryItem> DailyClosingDeliveryItems => Set<DailyClosingDeliveryItem>();
     public DbSet<QuickNote> QuickNotes => Set<QuickNote>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -35,6 +36,8 @@ public sealed class AppDbContext : DbContext
         {
             entity.Property(e => e.Name).HasMaxLength(100);
             entity.Property(e => e.Price).HasPrecision(10, 2);
+            // 品項編號（v35）不可重複；未設定（NULL）可以有很多個
+            entity.HasIndex(e => e.Code).IsUnique();
 
             // 分類只能停用不能刪除（v17），Restrict 防止誤刪分類連帶刪除品項
             entity.HasOne(e => e.Category)
@@ -153,6 +156,20 @@ public sealed class AppDbContext : DbContext
                 .WithMany()
                 .HasForeignKey(e => e.ClosedByEmployeeId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<DailyClosingDeliveryItem>(entity =>
+        {
+            // 外送品項份數（v35）屬於某次日結的快照，隨日結一起存在；品項只能下架不能刪，故品項端 Restrict
+            entity.HasOne(e => e.DailyClosing)
+                .WithMany(c => c.DeliveryItems)
+                .HasForeignKey(e => e.DailyClosingId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.MenuItem)
+                .WithMany()
+                .HasForeignKey(e => e.MenuItemId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(e => new { e.DailyClosingId, e.MenuItemId }).IsUnique();
         });
     }
 }

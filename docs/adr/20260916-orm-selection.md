@@ -15,7 +15,7 @@ ManTingEats 需要一套 ORM 存取 MySQL 8.0。候選方案為 EF Core 與 Dapp
 
 - 專案為標準 CRUD 為主（Menu、Order、Reservation）＋少量報表彙總查詢，資料量以單店規模來說不大，EF Core 的開發效率優勢明顯大於效能劣勢。
 - 內建 Migrations，資料表結構變更可版控追蹤，不需手寫 SQL 腳本。
-- 多表 transaction（例如建立 Order 同時寫入多筆 OrderItem）可用 `DbContext.SaveChangesAsync()` 搭配 EF Core 內建 transaction 處理，符合 `copilot-instructions.md` 第 4.2 節「多表更新必須在同一個 transaction 內完成」的規範。
+- 多表 transaction（例如建立 Order 同時寫入多筆 OrderItem）可用 `DbContext.SaveChangesAsync()` 搭配 EF Core 內建 transaction 處理，符合 `DEVELOPMENT.md` 第 4.2 節「多表更新必須在同一個 transaction 內完成」的規範。
 - 若未來報表查詢效能不足，仍可用 EF Core 的 `FromSqlRaw`/Raw SQL 混用，不需整套替換為 Dapper。
 
 ## 替代方案（已排除）
