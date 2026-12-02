@@ -129,7 +129,7 @@ public sealed class AccountPermissionTests : IDisposable
 
     [Theory]
     [InlineData("ab", "long-enough", "long-enough")]      // 帳號太短
-    [InlineData("valid", "short", "short")]               // 密碼少於 8 碼
+    [InlineData("valid", "abc", "abc")]                   // 密碼少於 4 碼（v37）
     [InlineData("valid", "long-enough", "different!")]    // 兩次密碼不一致
     public void CreateCommand_InvalidInput_FailsValidation(string username, string password, string confirm)
     {

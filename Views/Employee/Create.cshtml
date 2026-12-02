@@ -22,6 +22,8 @@
                     <div class="mb-3">
                         <label asp-for="Password" class="form-label"></label>
                         <input asp-for="Password" type="password" class="form-control" autocomplete="new-password" />
+                        @* 密碼規則提示（v37）：4～12 碼，與 AccountLimits 一致 *@
+                        <div class="form-text">@ManTingEats.Models.Commands.AccountLimits.MinPasswordLength～@ManTingEats.Models.Commands.AccountLimits.MaxPasswordLength 碼。</div>
                         <span asp-validation-for="Password" class="text-danger"></span>
                     </div>
                     <div class="mb-3">
@@ -29,7 +31,7 @@
                         <input asp-for="ConfirmPassword" type="password" class="form-control" autocomplete="new-password" />
                         <span asp-validation-for="ConfirmPassword" class="text-danger"></span>
                     </div>
-                    <div class="small text-muted mb-3">ℹ️ 員工只能使用「訂單」與「訂位記錄」；密碼請當面告知員工。</div>
+                    <div class="small text-muted mb-3">ℹ️ 員工只能使用「點餐」「訂單查詢」「日結」與「訂位記錄」；密碼請當面告知員工。</div>
                     <button type="submit" class="btn btn-primary">儲存</button>
                     <a asp-action="Index" class="btn btn-outline-secondary">取消</a>
                 </form>

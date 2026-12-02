@@ -41,6 +41,9 @@ public static class SecurityHeaders
         "camera=(), microphone=(), geolocation=(), payment=(), usb=(), " +
         "accelerometer=(), gyroscope=(), magnetometer=()";
 
+    /// <summary>要求搜尋引擎不收錄、不追蹤連結（含登入頁與靜態檔）。之後顧客掃碼點餐頁也不需要被搜尋到。</summary>
+    public const string RobotsTag = "noindex, nofollow";
+
     /// <summary>設定 HSTS 參數；UseHsts 只在非 Development 環境啟用（見 Program.cs）。</summary>
     public static IServiceCollection AddSecurityHeaders(this IServiceCollection services) =>
         services.AddHsts(options => options.MaxAge = HstsMaxAge);
@@ -60,6 +63,13 @@ public static class SecurityHeaders
             headers.XFrameOptions = "DENY";
             headers["Permissions-Policy"] = PermissionsPolicy;
             headers.ContentSecurityPolicy = ContentSecurityPolicy;
+            // 店內管理系統不該出現在搜尋結果（v37）：被搜到會引來更多人嘗試登入。
+            // 刻意不用 robots.txt 的 Disallow：禁止爬取後 Google 看不到這個標頭，已收錄的網址反而會一直留在結果中
+            headers["X-Robots-Tag"] = RobotsTag;
+            // 跨來源隔離（v37）：別的網站開啟本站視窗時拿不到 window 控制權、也不能直接引用本站資源。
+            // PassPRNT 以頂層導覽開啟 App、回呼為同站網址，不受影響
+            headers["Cross-Origin-Opener-Policy"] = "same-origin";
+            headers["Cross-Origin-Resource-Policy"] = "same-origin";
             await next();
         });
 }

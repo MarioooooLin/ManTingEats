@@ -60,6 +60,7 @@
   - 2026-12-01 網站圖示（v34，`docs/prd/v34.md`）：取代範本預設 favicon，改橘底白色碗筷（svg＋ico＋iPad 主畫面 `apple-touch-icon.png`）。本機 Chrome 確認通過，2026-12-02 已部署。iPad 主畫面捷徑需刪除後重新加入才會換圖示。
   - 2026-12-02 點餐結帳流程優化（v35，`docs/prd/v35.md`）：登入直達訂單、首頁改店長「今日概況」（含今日訂位）、選單調整（帳號管理移右側）；訂單頁拆出「訂單查詢」、單號找單、未結帳直接結帳、未結帳區塊醒目；結帳視窗兩欄＋按鈕固定底部；品項編號與點餐頁編號快速輸入；全站待出單提醒、改版通知、頁面「？說明」；日結外送品項份數（報表同步）；支出總額＋分類小計。含 Migration `AddDailyClosingDeliveryItems`、`AddMenuItemCode`（皆只新增）。本機 Chrome 實測通過，2026-12-02 已部署，**尚待店內實測**。**店內需知**：流程變動多，部署後請店長看「本次更新」；品項編號需店長在菜單管理設定，並與紙本點單號碼一致才有效。
   - 2026-12-02 選單「點餐」「訂單查詢」分開、隱藏伺服器標頭（v36，`docs/prd/v36.md`）：選單「訂單」改名「點餐」並新增「訂單查詢」、拿掉點餐頁右上角查詢按鈕；Kestrel 不送 `Server`、Caddy 移除 `Server`／`Via`（先前待辦「server 標頭顯示 Kestrel」結案）。本機 Chrome 實測通過，2026-12-02 已部署，正式環境已確認標頭消失。
+  - 2026-12-02 不被搜尋引擎收錄、資安強化、密碼 4～12 碼（v37，`docs/prd/v37.md`）：全站 `X-Robots-Tag: noindex, nofollow`（不用 robots.txt Disallow）、正式環境登入／防偽 Cookie 一律 Secure、COOP／CORP same-origin；新密碼 4～12 碼（使用者決定，舊密碼仍可登入）。本機 Chrome 實測通過。**待使用者處理**：Google Search Console 申請移除已收錄結果（需驗證網域）；異地備份（建議 Google Drive＋rclone 加密，免費）；Cloudflare 代理。
   - **待使用者回覆**：支出「分月份」是指查詢或輸入（使用者晚上問店長）；支出篩選建議（本週／本月／上月快速按鈕、預設本月；分類小計已於 v35 完成）。正式資料已於 2026-12-01 複製到本機並去識別化（`ManTingEatsDb_ProdCopy`）。
   - **已結案（v35）**：點餐入口改為登入直達訂單頁、首頁改為店長今日概況。
   - **使用者確認（2026-11-30）**：目前只收現金、無多元支付安排；不需開發票；暫不請員工。尖峰時點餐來不及（現況：客人手寫點單、店員事後補打進系統），為下一階段優先優化目標；報表維度可一併規劃。
@@ -166,6 +167,19 @@
 - GitHub repo 為**公開**，不得 commit 真實資料或機密。
 
 ---
+
+### [2026-12-02] 不被搜尋引擎收錄、資安強化、密碼 4～12 碼（v37）
+
+**變更內容**
+
+- `SecurityHeaders`：新增 `RobotsTag`（`noindex, nofollow`）、`Cross-Origin-Opener-Policy`、`Cross-Origin-Resource-Policy`（皆 same-origin）。
+- `Program.cs`：`cookieSecurePolicy`（非 Development 為 `Always`），套用到登入 Cookie 與 `AddAntiforgery`。
+- `AccountLimits` 密碼 4～12（原 8～100）；員工三個密碼頁加長度提示；新增 `PasswordPolicyTests`，`AccountPermissionTests` 改用 3 碼測短密碼。`docs/prd/v37.md`。
+
+**決策原因**
+
+- 使用者發現 Google 搜得到系統。noindex 標頭而非 robots.txt Disallow：禁止爬取會讓已收錄網址無法被移除。
+- 使用者要求一併做其他資安強化：程式端補 Cookie Secure 與跨來源隔離。密碼長度為使用者明確決定。
 
 ### [2026-12-02] 選單「點餐」「訂單查詢」分開、隱藏伺服器標頭（v36）
 

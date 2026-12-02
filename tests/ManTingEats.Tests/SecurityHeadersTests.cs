@@ -21,6 +21,9 @@ public sealed class SecurityHeadersTests
         Assert.Equal("DENY", headers.XFrameOptions);
         Assert.Equal(SecurityHeaders.PermissionsPolicy, headers["Permissions-Policy"]);
         Assert.Equal(SecurityHeaders.ContentSecurityPolicy, headers.ContentSecurityPolicy);
+        Assert.Equal("noindex, nofollow", headers["X-Robots-Tag"]);   // 不被搜尋引擎收錄（v37）
+        Assert.Equal("same-origin", headers["Cross-Origin-Opener-Policy"]);
+        Assert.Equal("same-origin", headers["Cross-Origin-Resource-Policy"]);
     }
 
     [Fact]

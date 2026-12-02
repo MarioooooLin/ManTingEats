@@ -7,8 +7,10 @@ public static class AccountLimits
 {
     public const int MinUsernameLength = 3;
     public const int MaxUsernameLength = 50;
-    public const int MinPasswordLength = 8;
-    public const int MaxPasswordLength = 100;
+    // 密碼 4～12 碼（v37，使用者決定）：店員在 iPad 上好輸入、好記。
+    // 只限制設定新密碼；登入表單另有上限（LoginViewModel），舊的較長密碼仍可登入
+    public const int MinPasswordLength = 4;
+    public const int MaxPasswordLength = 12;
 }
 
 // 以下表單需要 [Compare] 檢查兩次密碼一致；[Compare] 只能掛在屬性上，而 MVC 不接受 positional record 的屬性驗證，
