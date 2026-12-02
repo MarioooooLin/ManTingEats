@@ -1,4 +1,10 @@
 {$DOMAIN} {
 	tls {$ACME_EMAIL}
+	# 不對外透露伺服器軟體（v36）：拿掉上游的 Server 與 Caddy 代理加上的 Via；defer 確保在回應送出前才移除
+	header {
+		-Server
+		-Via
+		defer
+	}
 	reverse_proxy web:8080
 }

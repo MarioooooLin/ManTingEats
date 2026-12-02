@@ -1,5 +1,8 @@
 ﻿@{
     var currentController = ViewContext.RouteData.Values["controller"]?.ToString();
+    var currentAction = ViewContext.RouteData.Values["action"]?.ToString();
+    // 「點餐」與「訂單查詢」同屬 OrderController（v36），以 action 區分選單反白
+    var isOrderSearch = currentController == "Order" && currentAction == "Search";
     // 只是隱藏連結；權限實際由各 Controller 的 [Authorize(Roles = AppRoles.Manager)] 把關
     var isManager = User.IsInRole(AppRoles.Manager);
 }
@@ -24,7 +27,7 @@
         @* 寬度 992px 以下收合成選單按鈕（v25）：iPad 直放（約 820px）放不下 8 個項目，原本會擠成兩行 *@
         <nav class="navbar navbar-expand-lg navbar-toggleable-lg navbar-light bg-white border-bottom box-shadow mb-3">
             <div class="container-fluid">
-                @* 標誌回到訂單頁（v35）：營業中最常用的頁面，任何時候點左上角都能回來 *@
+                @* 標誌回到點餐頁（v35）：營業中最常用的頁面，任何時候點左上角都能回來 *@
                 <a class="navbar-brand" asp-area="" asp-controller="Order" asp-action="Index">🐶🐱 ManTingEats</a>
                 <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target=".navbar-collapse" aria-controls="navbarSupportedContent"
                         aria-expanded="false" aria-label="Toggle navigation">
@@ -35,15 +38,19 @@
                         @* 拿掉「首頁」（v35）：原本只是重複選單的功能卡片；登入與標誌都直接到訂單頁，首頁改為店長的「今日概況」 *@
                         @if (User.Identity?.IsAuthenticated == true)
                         {
-                            @* 今日概況（店長）排在訂單左邊（v35） *@
+                            @* 今日概況（店長）排在點餐左邊（v35） *@
                             @if (isManager)
                             {
                                 <li class="nav-item">
                                     <a class="nav-link text-dark @(currentController == "Home" ? "active" : "")" asp-area="" asp-controller="Home" asp-action="Index">今日概況</a>
                                 </li>
                             }
+                            @* 「訂單」改名「點餐」並在選單加「訂單查詢」（v36）：營業中用點餐，查已結帳或以前的單用訂單查詢，用途一看就懂 *@
                             <li class="nav-item">
-                                <a class="nav-link text-dark @(currentController == "Order" ? "active" : "")" asp-area="" asp-controller="Order" asp-action="Index">訂單</a>
+                                <a class="nav-link text-dark @(currentController == "Order" && !isOrderSearch ? "active" : "")" asp-area="" asp-controller="Order" asp-action="Index">點餐</a>
+                            </li>
+                            <li class="nav-item">
+                                <a class="nav-link text-dark @(isOrderSearch ? "active" : "")" asp-area="" asp-controller="Order" asp-action="Search">訂單查詢</a>
                             </li>
                             @if (isManager)
                             {
@@ -107,7 +114,7 @@
             {
                 @* 改版通知與全站待出單提醒（v35）；正在看的訂單頁本身已有出單按鈕，排除該張 *@
                 <partial name="_WhatsNew" />
-                var viewingOrderId = currentController == "Order" && ViewContext.RouteData.Values["action"]?.ToString() == "Details"
+                var viewingOrderId = currentController == "Order" && currentAction == "Details"
                     && int.TryParse(ViewContext.RouteData.Values["id"]?.ToString(), out var routeOrderId) ? routeOrderId : (int?)null;
                 @await Component.InvokeAsync("PendingPrintAlert", new { excludeOrderId = viewingOrderId })
             }

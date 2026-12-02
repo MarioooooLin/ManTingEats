@@ -1,28 +1,25 @@
 @model ManTingEats.Models.OrderIndexViewModel
 @using ManTingEats.Services
 @{
-    ViewData["Title"] = "訂單";
+    ViewData["Title"] = "點餐";
     var todayStartUtc = TaipeiTime.BusinessDayStartUtc(TaipeiTime.BusinessToday);
 }
 
-@* 訂單工作頁（v35）：營業中只用這頁——開單、找單、未結帳；今天全部訂單與歷史查詢移到「訂單查詢」 *@
+@* 點餐頁（v35 拆分，v36 改名）：營業中只用這頁——開單、找單、未結帳；今天全部訂單與歷史查詢在選單的「訂單查詢」 *@
 <div class="page-header d-flex flex-wrap justify-content-between align-items-center gap-2">
     <div class="d-flex align-items-center gap-2">
-        <h1 class="mb-0">訂單</h1>
+        <h1 class="mb-0">點餐</h1>
         <partial name="_PageHelpToggle" />
     </div>
-    <div class="d-flex flex-wrap gap-2">
-        <a asp-action="Search" class="btn btn-outline-secondary btn-lg">訂單查詢</a>
-        @* 有需要記桌號時才用原本的開單頁（v19），平常用下方一鍵開單 *@
-        <a asp-action="Create" class="btn btn-outline-secondary btn-lg">指定桌號開單</a>
-    </div>
+    @* 有需要記桌號時才用原本的開單頁（v19），平常用下方一鍵開單；訂單查詢入口在選單（v36） *@
+    <a asp-action="Create" class="btn btn-outline-secondary btn-lg">指定桌號開單</a>
 </div>
 @await Html.PartialAsync("_PageHelp", new[]
 {
     "客人要點餐：按<strong>內用</strong>或<strong>外帶</strong>，會直接開新單並進入點餐畫面。",
     "客人報單號要加點或結帳：在<strong>單號</strong>輸入框打號碼按<strong>找單</strong>，或在下方<strong>未結帳</strong>（黃底）點那張單。",
     "內用吃完要結帳：直接按那張單右邊的<strong>結帳</strong>。",
-    "需要記桌號時，才用右上角的<strong>指定桌號開單</strong>；查已結帳或以前的單用<strong>訂單查詢</strong>。"
+    "需要記桌號時，才用右上角的<strong>指定桌號開單</strong>；查已結帳或以前的單用選單的<strong>訂單查詢</strong>。"
 })
 
 @* 一鍵開單（v19）：店內沒有桌號安排，按一下就建單並進入點餐，客人以顧客聯上的單號辨識訂單 *@

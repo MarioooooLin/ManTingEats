@@ -68,6 +68,9 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
 builder.Services.AddAuthorization();
 builder.Services.AddSecurityHeaders();
 
+// 不送出 Server: Kestrel 標頭（v36）：避免對外透露伺服器軟體，減少被針對特定版本弱點掃描的線索
+builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
+
 // 登入端點依來源 IP 限流，防止換帳號大小寫或多帳號輪流嘗試的暴力破解
 builder.Services.AddRateLimiter(options =>
 {
