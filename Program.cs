@@ -16,6 +16,9 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllersWithViews()
     .AddMvcOptions(options =>
     {
+        // 防偽驗證失敗改為導回登入頁或顯示「頁面已過期」（v38），不再只回空白 400
+        options.Filters.Add<ManTingEats.Services.AntiforgeryFailureFilter>();
+
         // ASP.NET Core 內建的 Model Binding 失敗訊息（如輸入非數字、日期格式錯誤）預設為英文，這裡覆寫為中文
         var provider = options.ModelBindingMessageProvider;
         provider.SetValueMustNotBeNullAccessor(fieldName => $"{fieldName} 為必填欄位。");
