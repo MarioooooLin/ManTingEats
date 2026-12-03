@@ -116,7 +116,7 @@ public sealed class ReportControllerTests : IDisposable
     }
 
     [Fact]
-    public async Task Index_DeliveryItemSales_SumsLatestClosingPerDay()
+    public async Task Index_MergesDeliveryQuantitiesIntoItemRanking_FromLatestClosingPerDay()
     {
         var today = ManTingEats.Services.TaipeiTime.BusinessToday;
         using (var db = _host.CreateDbContext())
@@ -137,9 +137,14 @@ public sealed class ReportControllerTests : IDisposable
         var result = await new ReportController(_host.CreateDbContext()).Index(today.AddDays(-1), today);
 
         var report = Assert.IsType<ReportViewModel>(Assert.IsType<ViewResult>(result).Model);
-        // 依合計份數排序：一般品項 2+1+3 = 6、客製化品項 4；外送不併入店內品項排行
-        Assert.Equal([(5, 1, 6), (0, 4, 4)], report.DeliveryItemSales.Select(i => (i.UberEatsQuantity, i.FoodpandaQuantity, i.TotalQuantity)));
-        Assert.Empty(report.ItemRanking);
+        // v39：外送份數併入分類排行的「外送」欄。酸梅湯 2+1+3 = 6、冷麵 4；只有外送賣出不算「未售出」
+        var items = Assert.Single(report.ItemRankingByCategory).Items;
+        var drink = Assert.Single(items, i => i.MenuItemName == "酸梅湯");
+        Assert.Equal((0, 6, 6, 0m), (drink.Quantity, drink.DeliveryQuantity, drink.TotalQuantity, drink.Amount));
+        Assert.False(drink.IsUnsold);
+        Assert.Equal(4, Assert.Single(items, i => i.MenuItemName == "爆辣冷麵").DeliveryQuantity);
+        Assert.Equal(10, report.ItemRankingByCategory[0].DeliveryQuantity);
+        Assert.Empty(report.ItemRanking);   // 對帳用的平面排行只算店內金額
     }
 
     [Fact]
@@ -221,6 +226,32 @@ public sealed class ReportControllerTests : IDisposable
 
         Assert.Equal(sort, report.ItemSort);
         Assert.Equal(expectedFirst, Assert.Single(report.ItemRankingByCategory).Items[0].MenuItemName);
+    }
+
+    [Fact]
+    public async Task Index_QuantitySortUsesStorePlusDelivery_AndListsInactiveItemSoldOnlyByDelivery()
+    {
+        // 店內：冷麵 2 份；外送：酸梅湯 1 份、停賣品 3 份 → 份數高→低：停賣品 3、冷麵 2、酸梅湯 1
+        _host.SeedOrder(OrderStatus.Open, WithEggs(0, servings: 2));
+        CompleteAll();
+        var inactiveId = _host.CreateDbContext().MenuItems.Single(m => m.Name == "停賣品").Id;
+        using (var db = _host.CreateDbContext())
+        {
+            db.DailyClosings.Add(new DailyClosing
+            {
+                BusinessDate = ManTingEats.Services.TaipeiTime.BusinessToday, ClosedByEmployeeId = EmployeeId,
+                DeliveryItems =
+                {
+                    new DailyClosingDeliveryItem { MenuItemId = SimpleItemId, UberEatsQuantity = 1 },
+                    new DailyClosingDeliveryItem { MenuItemId = inactiveId, FoodpandaQuantity = 3 }
+                }
+            });
+            db.SaveChanges();
+        }
+
+        var report = await LoadReport(ItemSort.QuantityDesc);
+
+        Assert.Equal(new[] { "停賣品", "爆辣冷麵", "酸梅湯" }, Assert.Single(report.ItemRankingByCategory).Items.Select(i => i.MenuItemName));
     }
 
     [Fact]

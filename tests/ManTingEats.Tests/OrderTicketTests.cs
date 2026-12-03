@@ -82,4 +82,16 @@ public class OrderTicketTests
     {
         Assert.Equal([3, 7], OrderTicket.ParseItemIds("3, x ,7"));
     }
+    [Theory]
+    [InlineData("🐟魚卵麵", "魚卵麵")]
+    [InlineData("🌶️泡菜豬肉麵", "泡菜豬肉麵")]          // 含 emoji 樣式選擇字元 U+FE0F
+    [InlineData("🧋 奶茶 ✨", "奶茶")]                  // 去掉後的前後空白一併收掉
+    [InlineData("👨‍🍳主廚推薦", "主廚推薦")]             // ZWJ 組合字
+    [InlineData("加辣（大份）、少冰！", "加辣（大份）、少冰！")]   // 中文與全形標點不受影響
+    [InlineData("Coke Zero", "Coke Zero")]
+    [InlineData(null, "")]
+    public void StripEmoji_RemovesEmojiButKeepsText(string? text, string expected)
+    {
+        Assert.Equal(expected, OrderTicket.StripEmoji(text));
+    }
 }

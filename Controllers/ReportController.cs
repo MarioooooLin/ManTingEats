@@ -70,32 +70,6 @@ public sealed class ReportController : Controller
             .OrderByDescending(i => i.Amount)
             .ToList();
 
-        // 分類分段（v30）：期間內有賣出的品項（含已下架）＋未售出的上架品項，分類依店長設定的順序
-        var soldItemIds = soldByItem.Keys.ToList();
-        var rankedItems = await _db.MenuItems
-            .Include(m => m.Category)
-            .Where(m => m.IsActive || soldItemIds.Contains(m.Id))
-            .ToListAsync();
-        var itemRankingByCategory = rankedItems
-            .GroupBy(m => m.Category)
-            .OrderBy(g => g.Key.SortOrder).ThenBy(g => g.Key.Id)
-            .Select(g => new CategorySales(g.Key.Name, Sort(g.Select(m =>
-            {
-                var sold = soldByItem.GetValueOrDefault(m.Id);
-                return new MenuItemSales(m.Name, sold.Quantity, sold.Amount);
-            }), sort, i => i.Quantity, i => i.Amount, i => i.MenuItemName)))
-            .ToList();
-
-        // 加料以下單當下的名稱快照分組，加料日後改名或停用仍對得上歷史金額；
-        // 加料數量為每份的量（v10），需乘以品項份數；金額算法與 OrderItem.AddOnsTotal 一致，
-        // 品項與加料兩張排行相加、再減去折扣總額，才會等於總營收
-        var addOnRanking = Sort(completedOrders
-            .SelectMany(o => o.Items)
-            .SelectMany(i => i.AddOns.Select(a => (a.AddOnName, Quantity: a.Quantity * i.Quantity, a.UnitPrice)))
-            .GroupBy(a => a.AddOnName)
-            .Select(g => new AddOnSales(g.Key, g.Sum(a => a.Quantity), g.Sum(a => a.UnitPrice * a.Quantity))),
-            addOnSort, a => a.Quantity, a => a.Amount, a => a.AddOnName);
-
         // 外送（v18）金流不經過本系統，數字來自日結時手動填寫；同一營業日重結多次時只取最後一筆（與日結紀錄相同）
         var latestClosings = await _db.DailyClosings
             .Where(c => c.BusinessDate >= startDate && c.BusinessDate < endExclusive)
@@ -108,17 +82,40 @@ public sealed class ReportController : Controller
             new("foodpanda", latestClosings.Sum(c => c.FoodpandaOrderCount), latestClosings.Sum(c => c.FoodpandaSales), latestClosings.Sum(c => c.FoodpandaPayout))
         };
 
-        // 外送品項份數（v35）：同樣只取每個營業日最後一次日結；外送沒有單價資料，只列份數，不併入上方品項排行金額
+        // 外送品項份數（v35）：同樣只取每個營業日最後一次日結；v39 起併入下方品項排行的「外送」欄，
+        // 店長看同一張表就能算出每個品項總共賣了幾份（叫貨用）。外送沒有單價資料，只計份數、不計金額與占比
         var latestClosingIds = latestClosings.Select(c => c.Id).ToList();
-        var deliveryItemRows = await _db.DailyClosingDeliveryItems
+        var deliveryByItem = (await _db.DailyClosingDeliveryItems
             .Where(i => latestClosingIds.Contains(i.DailyClosingId))
-            .Include(i => i.MenuItem)
-            .ToListAsync();
-        var deliveryItemSales = deliveryItemRows
+            .ToListAsync())
             .GroupBy(i => i.MenuItemId)
-            .Select(g => new DeliveryItemSales(g.First().MenuItem!.Name, g.Sum(i => i.UberEatsQuantity), g.Sum(i => i.FoodpandaQuantity)))
-            .OrderByDescending(i => i.TotalQuantity).ThenBy(i => i.MenuItemName)
+            .ToDictionary(g => g.Key, g => g.Sum(i => i.UberEatsQuantity + i.FoodpandaQuantity));
+
+        // 分類分段（v30）：期間內有賣出的品項（含已下架；v39 起含只有外送賣出的）＋未售出的上架品項，分類依店長設定的順序
+        var soldItemIds = soldByItem.Keys.Union(deliveryByItem.Where(d => d.Value > 0).Select(d => d.Key)).ToList();
+        var rankedItems = await _db.MenuItems
+            .Include(m => m.Category)
+            .Where(m => m.IsActive || soldItemIds.Contains(m.Id))
+            .ToListAsync();
+        var itemRankingByCategory = rankedItems
+            .GroupBy(m => m.Category)
+            .OrderBy(g => g.Key.SortOrder).ThenBy(g => g.Key.Id)
+            .Select(g => new CategorySales(g.Key.Name, Sort(g.Select(m =>
+            {
+                var sold = soldByItem.GetValueOrDefault(m.Id);
+                return new MenuItemSales(m.Name, sold.Quantity, sold.Amount, deliveryByItem.GetValueOrDefault(m.Id));
+            }), sort, i => i.TotalQuantity, i => i.Amount, i => i.MenuItemName)))
             .ToList();
+
+        // 加料以下單當下的名稱快照分組，加料日後改名或停用仍對得上歷史金額；
+        // 加料數量為每份的量（v10），需乘以品項份數；金額算法與 OrderItem.AddOnsTotal 一致，
+        // 品項與加料兩張排行相加、再減去折扣總額，才會等於總營收
+        var addOnRanking = Sort(completedOrders
+            .SelectMany(o => o.Items)
+            .SelectMany(i => i.AddOns.Select(a => (a.AddOnName, Quantity: a.Quantity * i.Quantity, a.UnitPrice)))
+            .GroupBy(a => a.AddOnName)
+            .Select(g => new AddOnSales(g.Key, g.Sum(a => a.Quantity), g.Sum(a => a.UnitPrice * a.Quantity))),
+            addOnSort, a => a.Quantity, a => a.Amount, a => a.AddOnName);
 
         // 未來的營業日還不可能日結，不算進「尚未日結」
         var lastCountableDate = endDate < TaipeiTime.BusinessToday ? endDate : TaipeiTime.BusinessToday;
@@ -133,7 +130,6 @@ public sealed class ReportController : Controller
             TotalDiscount = totalDiscount,
             TotalExpense = totalExpense,
             DeliveryBreakdown = deliveryBreakdown,
-            DeliveryItemSales = deliveryItemSales,
             UnclosedDayCount = unclosedDayCount,
             ChannelBreakdown = channelBreakdown,
             ItemRanking = itemRanking,
@@ -144,7 +140,7 @@ public sealed class ReportController : Controller
         });
     }
 
-    /// <summary>品項（分類段落內）與加料排行共用的排序；同值時依名稱，畫面順序才穩定。</summary>
+    /// <summary>品項（分類段落內）與加料排行共用的排序；同值時依名稱，畫面順序才穩定。品項的份數排序用店內＋外送合計（v39）。</summary>
     private static List<T> Sort<T>(IEnumerable<T> rows, ItemSort sort, Func<T, int> quantity, Func<T, decimal> amount, Func<T, string> name) => (sort switch
     {
         ItemSort.AmountAsc => rows.OrderBy(amount),

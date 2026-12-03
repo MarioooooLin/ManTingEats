@@ -30,6 +30,37 @@ public static class OrderTicket
         return marked;
     }
 
+    /// <summary>
+    /// 出單時去掉 emoji（v39）：品名在點餐畫面保留 emoji 方便辨識，但 PassPRNT 把出單 HTML 轉成圖片印在熱感紙上，
+    /// emoji 會印成一團灰點干擾廚房閱讀。去掉後的空白一併收掉，例如「🐟 魚卵麵」印成「魚卵麵」。
+    /// 範圍取常見 emoji 區段（符號與象形、雜項符號、裝飾符號、雜項技術、箭頭補充）與組字用的連接字元；中文、全形標點不受影響。
+    /// </summary>
+    public static string StripEmoji(string? text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return string.Empty;
+        }
+
+        var builder = new System.Text.StringBuilder(text.Length);
+        foreach (var rune in text.EnumerateRunes())
+        {
+            if (!IsEmojiRune(rune.Value))
+            {
+                builder.Append(rune.ToString());
+            }
+        }
+        return string.Join(' ', builder.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    private static bool IsEmojiRune(int value) =>
+        value >= 0x1F000 && value <= 0x1FAFF     // 表情、象形、交通、國旗字母、膚色等
+        || value >= 0x2600 && value <= 0x27BF    // 雜項符號、裝飾符號（☕、✨、❤）
+        || value >= 0x2300 && value <= 0x23FF    // 雜項技術（⌚、⏰）
+        || value >= 0x2B00 && value <= 0x2BFF    // 箭頭補充（⭐、⭕）
+        || value is 0x200D or 0xFE0F or 0x20E3   // 組字連接、emoji 樣式選擇字元、數字框
+        || value >= 0xE0020 && value <= 0xE007F; // 旗幟標籤
+
     /// <summary>品項 ID 以逗號串在 PassPRNT 回呼網址中；無法解析的片段直接略過，不讓竄改過的網址造成例外。</summary>
     public static string FormatItemIds(IEnumerable<OrderItem> items) =>
         string.Join(',', items.Select(i => i.Id));

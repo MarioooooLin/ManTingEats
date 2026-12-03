@@ -4,16 +4,21 @@ namespace ManTingEats.Models;
 
 public sealed record ChannelRevenue(OrderChannel Channel, decimal Amount, int OrderCount = 0);
 
-public sealed record MenuItemSales(string MenuItemName, int Quantity, decimal Amount)
+/// <summary>品項銷售；Quantity、Amount 為店內，DeliveryQuantity 為日結登記的外送份數（v39，外送沒有單價，不計金額）。</summary>
+public sealed record MenuItemSales(string MenuItemName, int Quantity, decimal Amount, int DeliveryQuantity = 0)
 {
-    /// <summary>期間內沒有賣出的上架品項（v30），方便判斷是否下架。</summary>
-    public bool IsUnsold => Quantity == 0;
+    /// <summary>店內＋外送份數（v39），店長參考叫貨用。</summary>
+    public int TotalQuantity => Quantity + DeliveryQuantity;
+    /// <summary>期間內店內與外送都沒有賣出的上架品項（v30），方便判斷是否下架。</summary>
+    public bool IsUnsold => TotalQuantity == 0;
 }
 
 /// <summary>品項排行的一個分類段落（v30），依店長設定的分類順序排列，附小計。</summary>
 public sealed record CategorySales(string CategoryName, IReadOnlyList<MenuItemSales> Items)
 {
     public int Quantity => Items.Sum(i => i.Quantity);
+    public int DeliveryQuantity => Items.Sum(i => i.DeliveryQuantity);
+    public int TotalQuantity => Quantity + DeliveryQuantity;
     public decimal Amount => Items.Sum(i => i.Amount);
 }
 
@@ -21,12 +26,6 @@ public sealed record AddOnSales(string AddOnName, int Quantity, decimal Amount);
 
 /// <summary>外送平台合計（v18），來自每個營業日最後一次日結手動填寫的數字。</summary>
 public sealed record DeliveryRevenue(string Platform, int OrderCount, decimal Sales, decimal Payout);
-
-/// <summary>外送品項份數合計（v35），來自每個營業日最後一次日結；外送沒有單價資料，只有份數。</summary>
-public sealed record DeliveryItemSales(string MenuItemName, int UberEatsQuantity, int FoodpandaQuantity)
-{
-    public int TotalQuantity => UberEatsQuantity + FoodpandaQuantity;
-}
 
 public sealed class ReportViewModel
 {
@@ -38,7 +37,6 @@ public sealed class ReportViewModel
     public decimal TotalDiscount { get; init; }
     public required decimal TotalExpense { get; init; }
     public List<DeliveryRevenue> DeliveryBreakdown { get; init; } = [];
-    public List<DeliveryItemSales> DeliveryItemSales { get; init; } = [];
     /// <summary>區間內（不含未來）尚未日結的營業日數；這些天的外送數字還沒填，不在報表內。</summary>
     public int UnclosedDayCount { get; init; }
     public decimal DeliverySales => DeliveryBreakdown.Sum(d => d.Sales);
