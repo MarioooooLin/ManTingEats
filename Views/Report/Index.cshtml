@@ -10,9 +10,21 @@
     var dateFilter = new DateRangeFilter("營業日區間", Model.StartDate, Model.EndDate);
 }
 
-<div class="page-header">
-    <h1>營收報表</h1>
+<div class="page-header d-flex align-items-center">
+    <div class="d-flex align-items-center gap-2">
+        <h1 class="mb-0">營收報表</h1>
+        <partial name="_PageHelpToggle" />
+    </div>
 </div>
+@await Html.PartialAsync("_PageHelp", new[]
+{
+    "選日期：在日曆點起日和迄日，點完自動查詢；或按<strong>今日</strong>、<strong>本週</strong>、<strong>本月</strong>、<strong>上個月</strong>。以營業日計算，凌晨 06:00 前結帳的單算前一晚。",
+    "<strong>店內營收</strong>＝內用＋外帶已結帳訂單的實收（已扣折扣，含加料）；未結帳、作廢的單不算。",
+    "<strong>外送</strong>數字來自日結時填寫的 Uber Eats、foodpanda 資料；還沒日結的日子不算，上方會黃色提醒。",
+    "<strong>總營業額</strong>＝店內營收＋外送營業額；<strong>淨利</strong>＝店內營收＋外送實收（扣平台抽成後）－支出。",
+    "品項表：<strong>店內</strong>、<strong>外送</strong>、<strong>員工餐</strong>是份數，<strong>合計</strong>是三者加總，叫貨時參考；<strong>金額</strong>、<strong>占比</strong>只算店內品項原價，不含加料和折扣。",
+    "員工餐成本在日結頁填，只記錄供參考，不計入支出與淨利；有待填時上方會提醒，點連結到該天日結頁補填。"
+})
 
 <div class="card mb-4">
     <div class="card-body">

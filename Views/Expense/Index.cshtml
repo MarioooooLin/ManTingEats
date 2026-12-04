@@ -8,9 +8,20 @@
 }
 
 <div class="page-header d-flex justify-content-between align-items-center">
-    <h1 class="mb-0">支出記錄</h1>
+    <div class="d-flex align-items-center gap-2">
+        <h1 class="mb-0">支出記錄</h1>
+        <partial name="_PageHelpToggle" />
+    </div>
     <a asp-action="Create" class="btn btn-primary">+ 新增支出</a>
 </div>
+@await Html.PartialAsync("_PageHelp", new[]
+{
+    "支出以<strong>營業日</strong>記錄：凌晨 06:00 前記的帳算前一晚的營業日。",
+    "選日期：在日曆點起日和迄日，點完自動查詢；或按下方的快捷日期。<strong>清除</strong>回到預設。",
+    "總額下方的分類按鈕可以點，只看該分類的支出（保留日期條件）。",
+    "按右上角<strong>新增支出</strong>記一筆；點整列進入編輯或刪除。",
+    "黃色的<strong>員工餐待填成本</strong>提醒：點日期到那天的日結頁填。員工餐成本只記錄，不算支出。"
+})
 
 @* 選完即查（v40）：日期在同一個日曆點起訖、點完自動查詢，另有今天／昨天等快捷；分類直接點下方總額卡片的分類按鈕（原本的分類下拉移除） *@
 <div class="card mb-4">

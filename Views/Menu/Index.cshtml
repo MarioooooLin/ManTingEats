@@ -251,12 +251,24 @@
 
 @* 新增按鈕與其他列表頁一樣放在標題列右側，依目前分頁切換為「新增品項」「新增加料」或「新增分類」 *@
 <div class="page-header d-flex justify-content-between align-items-center">
-    <h1 class="mb-0">菜單管理</h1>
+    <div class="d-flex align-items-center gap-2">
+        <h1 class="mb-0">菜單管理</h1>
+        <partial name="_PageHelpToggle" />
+    </div>
     <a asp-action="Create" class="btn btn-primary" data-menu-tab="items">+ 新增品項</a>
     <a asp-action="CreateAddOn" class="btn btn-primary d-none" data-menu-tab="addons">+ 新增加料</a>
     <a asp-action="CreateCategory" class="btn btn-primary d-none" data-menu-tab="categories">+ 新增分類</a>
     <a asp-action="CreateQuickNote" class="btn btn-primary d-none" data-menu-tab="notes">+ 新增備註選項</a>
 </div>
+@await Html.PartialAsync("_PageHelp", new[]
+{
+    "上方分成<strong>品項</strong>、<strong>加料</strong>、<strong>分類</strong>、<strong>備註選項</strong>四頁，右上角的新增按鈕會跟著切換。",
+    "品項依分類分開編輯：點上方的分類按鈕切換；不記得在哪個分類時，用<strong>搜尋</strong>找品名或編號（不分分類）。",
+    "按住左邊的<strong>≡</strong>上下拖曳就能排序，放開即儲存；品項和分類的順序就是點餐頁的排列。",
+    "點整列進入編輯；品項<strong>編號</strong>要和紙本點單一致，點餐時才能用編號快速輸入。",
+    "<strong>下架</strong>、<strong>停用</strong>不會刪除資料，收在各頁最下方，展開就能編輯或重新上架；歷史訂單和報表不受影響。",
+    "備註選項可設定<strong>所有分類共用</strong>或某個分類專屬，點餐時顯示共用加上該分類專屬的選項。"
+})
 
 <ul class="nav nav-pills mb-3">
     <li class="nav-item">

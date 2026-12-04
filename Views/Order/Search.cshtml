@@ -11,9 +11,19 @@
 
 @* 訂單查詢（v35 從訂單頁拆出）：今天全部訂單與歷史查詢，對帳或查問題時才用；營業中的開單、找單、結帳在訂單頁 *@
 <div class="page-header d-flex justify-content-between align-items-center">
-    <h1 class="mb-0">訂單查詢</h1>
+    <div class="d-flex align-items-center gap-2">
+        <h1 class="mb-0">訂單查詢</h1>
+        <partial name="_PageHelpToggle" />
+    </div>
     <a asp-action="Index" class="btn btn-outline-secondary btn-lg">← 回點餐</a>
 </div>
+@await Html.PartialAsync("_PageHelp", new[]
+{
+    "沒有查詢時，列出今天最新的訂單。",
+    "選日期：在日曆點起日和迄日，點完自動查詢（最晚只能選到今天）；或按下方的快捷日期。",
+    "狀態按鈕一點就篩選，例如只看<strong>已結帳</strong>或<strong>已作廢</strong>。",
+    "點整列進入訂單看明細。營業中加點、結帳請用<strong>點餐</strong>頁。"
+})
 
 @* 選完即查（v40）：日期在同一個日曆點起訖、點完自動查詢，另有今天／昨天等快捷；狀態改成按鈕一點就篩選，不必再按「查詢」 *@
 <div class="card mb-4">
