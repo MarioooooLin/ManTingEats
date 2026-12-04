@@ -9,9 +9,19 @@
 
 @* 員工餐（v41）：選品方式比照點餐頁（分類、卡片連點加量、編號輸入），但只記品項與份數，不出單、不需辣度加料備註 *@
 <div class="page-header">
-    <h1 class="mb-1">員工餐</h1>
+    <div class="d-flex align-items-center gap-2 mb-1">
+        <h1 class="mb-0">員工餐</h1>
+        <partial name="_PageHelpToggle" />
+    </div>
     <p class="text-muted mb-0">只記錄品項與份數，<strong>不會出單</strong>，請口頭告訴廚房。成本由店長在日結時填入。</p>
 </div>
+@await Html.PartialAsync("_PageHelp", new[]
+{
+    "點左邊的品項加到右邊清單，點一下加 1 份；也可以在<strong>編號</strong>輸入品項編號，兩份打 12*2。",
+    "清單用 −／＋ 改份數、✕ 移除，確認後按<strong>送出員工餐</strong>。這裡<strong>不會出單</strong>，請口頭告訴廚房。",
+    "送出後下方<strong>今天的員工餐</strong>會多一筆，可確認有沒有重複送；送錯請找店長刪除。",
+    "成本由店長在日結時填，員工這裡只看得到<strong>待填／已填</strong>。"
+})
 
 @if (Model.MenuItems.Count == 0)
 {
