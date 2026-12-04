@@ -4,13 +4,16 @@ namespace ManTingEats.Models;
 
 public sealed record ChannelRevenue(OrderChannel Channel, decimal Amount, int OrderCount = 0);
 
-/// <summary>品項銷售；Quantity、Amount 為店內，DeliveryQuantity 為日結登記的外送份數（v39，外送沒有單價，不計金額）。</summary>
-public sealed record MenuItemSales(string MenuItemName, int Quantity, decimal Amount, int DeliveryQuantity = 0)
+/// <summary>
+/// 品項銷售；Quantity、Amount 為店內，DeliveryQuantity 為日結登記的外送份數（v39，外送沒有單價，不計金額），
+/// StaffMealQuantity 為員工餐份數（v41，不是營收，只計份數）。
+/// </summary>
+public sealed record MenuItemSales(string MenuItemName, int Quantity, decimal Amount, int DeliveryQuantity = 0, int StaffMealQuantity = 0)
 {
-    /// <summary>店內＋外送份數（v39），店長參考叫貨用。</summary>
-    public int TotalQuantity => Quantity + DeliveryQuantity;
-    /// <summary>期間內店內與外送都沒有賣出的上架品項（v30），方便判斷是否下架。</summary>
-    public bool IsUnsold => TotalQuantity == 0;
+    /// <summary>店內＋外送＋員工餐份數（v39、v41），店長看總消耗叫貨用。</summary>
+    public int TotalQuantity => Quantity + DeliveryQuantity + StaffMealQuantity;
+    /// <summary>期間內店內與外送都沒有賣出的上架品項（v30），方便判斷是否下架；員工吃了不算賣出（v41）。</summary>
+    public bool IsUnsold => Quantity + DeliveryQuantity == 0;
 }
 
 /// <summary>品項排行的一個分類段落（v30），依店長設定的分類順序排列，附小計。</summary>
@@ -18,7 +21,8 @@ public sealed record CategorySales(string CategoryName, IReadOnlyList<MenuItemSa
 {
     public int Quantity => Items.Sum(i => i.Quantity);
     public int DeliveryQuantity => Items.Sum(i => i.DeliveryQuantity);
-    public int TotalQuantity => Quantity + DeliveryQuantity;
+    public int StaffMealQuantity => Items.Sum(i => i.StaffMealQuantity);
+    public int TotalQuantity => Quantity + DeliveryQuantity + StaffMealQuantity;
     public decimal Amount => Items.Sum(i => i.Amount);
 }
 
@@ -39,6 +43,8 @@ public sealed class ReportViewModel
     public List<DeliveryRevenue> DeliveryBreakdown { get; init; } = [];
     /// <summary>區間內（不含未來）尚未日結的營業日數；這些天的外送數字還沒填，不在報表內。</summary>
     public int UnclosedDayCount { get; init; }
+    /// <summary>期間內尚未填成本的員工餐筆數（v41）：這些成本還沒算進支出與淨利，需提醒店長。</summary>
+    public int PendingStaffMealCount { get; init; }
     public decimal DeliverySales => DeliveryBreakdown.Sum(d => d.Sales);
     public decimal DeliveryPayout => DeliveryBreakdown.Sum(d => d.Payout);
     /// <summary>總營業額 = 店內營收 ＋ 外送營業額（v18）。</summary>

@@ -495,6 +495,68 @@ namespace ManTingEats.Migrations
                     b.ToTable("Reservations");
                 });
 
+            modelBuilder.Entity("ManTingEats.Models.Entities.StaffMeal", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("BusinessDate")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int>("CreatedByEmployeeId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("ExpenseId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BusinessDate");
+
+                    b.HasIndex("CreatedByEmployeeId");
+
+                    b.HasIndex("ExpenseId");
+
+                    b.ToTable("StaffMeals");
+                });
+
+            modelBuilder.Entity("ManTingEats.Models.Entities.StaffMealItem", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("MenuItemId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("MenuItemName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("int");
+
+                    b.Property<int>("StaffMealId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MenuItemId");
+
+                    b.HasIndex("StaffMealId");
+
+                    b.ToTable("StaffMealItems");
+                });
+
             modelBuilder.Entity("ManTingEats.Models.Entities.DailyClosing", b =>
                 {
                     b.HasOne("ManTingEats.Models.Entities.Employee", "ClosedByEmployee")
@@ -609,6 +671,43 @@ namespace ManTingEats.Migrations
                     b.Navigation("Category");
                 });
 
+            modelBuilder.Entity("ManTingEats.Models.Entities.StaffMeal", b =>
+                {
+                    b.HasOne("ManTingEats.Models.Entities.Employee", "CreatedByEmployee")
+                        .WithMany()
+                        .HasForeignKey("CreatedByEmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ManTingEats.Models.Entities.Expense", "Expense")
+                        .WithMany()
+                        .HasForeignKey("ExpenseId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("CreatedByEmployee");
+
+                    b.Navigation("Expense");
+                });
+
+            modelBuilder.Entity("ManTingEats.Models.Entities.StaffMealItem", b =>
+                {
+                    b.HasOne("ManTingEats.Models.Entities.MenuItem", "MenuItem")
+                        .WithMany()
+                        .HasForeignKey("MenuItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ManTingEats.Models.Entities.StaffMeal", "StaffMeal")
+                        .WithMany("Items")
+                        .HasForeignKey("StaffMealId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("MenuItem");
+
+                    b.Navigation("StaffMeal");
+                });
+
             modelBuilder.Entity("ManTingEats.Models.Entities.AddOn", b =>
                 {
                     b.Navigation("OrderItemAddOns");
@@ -642,6 +741,11 @@ namespace ManTingEats.Migrations
             modelBuilder.Entity("ManTingEats.Models.Entities.OrderItem", b =>
                 {
                     b.Navigation("AddOns");
+                });
+
+            modelBuilder.Entity("ManTingEats.Models.Entities.StaffMeal", b =>
+                {
+                    b.Navigation("Items");
                 });
 #pragma warning restore 612, 618
         }

@@ -22,6 +22,8 @@ public sealed class AppDbContext : DbContext
     public DbSet<DailyClosing> DailyClosings => Set<DailyClosing>();
     public DbSet<DailyClosingDeliveryItem> DailyClosingDeliveryItems => Set<DailyClosingDeliveryItem>();
     public DbSet<QuickNote> QuickNotes => Set<QuickNote>();
+    public DbSet<StaffMeal> StaffMeals => Set<StaffMeal>();
+    public DbSet<StaffMealItem> StaffMealItems => Set<StaffMealItem>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -131,6 +133,31 @@ public sealed class AppDbContext : DbContext
             entity.Property(e => e.PhoneNumber).HasMaxLength(20);
         });
 
+        modelBuilder.Entity<StaffMeal>(entity =>
+        {
+            // 員工餐（v41）：支出被刪除時只解除連結（回到待填成本），份數紀錄保留；員工帳號只停用不刪，故 Restrict
+            entity.HasOne(e => e.Expense)
+                .WithMany()
+                .HasForeignKey(e => e.ExpenseId)
+                .OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(e => e.CreatedByEmployee)
+                .WithMany()
+                .HasForeignKey(e => e.CreatedByEmployeeId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(e => e.BusinessDate);
+        });
+        modelBuilder.Entity<StaffMealItem>(entity =>
+        {
+            entity.Property(e => e.MenuItemName).HasMaxLength(100);
+            entity.HasOne(e => e.StaffMeal)
+                .WithMany(m => m.Items)
+                .HasForeignKey(e => e.StaffMealId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.MenuItem)
+                .WithMany()
+                .HasForeignKey(e => e.MenuItemId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
         modelBuilder.Entity<Expense>(entity =>
         {
             entity.Property(e => e.Amount).HasPrecision(10, 2);

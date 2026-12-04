@@ -93,7 +93,16 @@ public sealed class ReportController : Controller
             .ToDictionary(g => g.Key, g => g.Sum(i => i.UberEatsQuantity + i.FoodpandaQuantity));
 
         // 分類分段（v30）：期間內有賣出的品項（含已下架；v39 起含只有外送賣出的）＋未售出的上架品項，分類依店長設定的順序
-        var soldItemIds = soldByItem.Keys.Union(deliveryByItem.Where(d => d.Value > 0).Select(d => d.Key)).ToList();
+        // 員工餐份數（v41）：依營業日統計，只計份數不計金額；只有員工吃過的已下架品項也列出，叫貨時看得到消耗
+        var staffMealItems = await _db.StaffMealItems
+            .Where(i => i.StaffMeal!.BusinessDate >= startDate && i.StaffMeal.BusinessDate < endExclusive)
+            .Select(i => new { i.MenuItemId, i.Quantity })
+            .ToListAsync();
+        var staffMealByItem = staffMealItems.GroupBy(i => i.MenuItemId).ToDictionary(g => g.Key, g => g.Sum(i => i.Quantity));
+        var pendingStaffMealCount = await _db.StaffMeals
+            .CountAsync(m => m.ExpenseId == null && m.BusinessDate >= startDate && m.BusinessDate < endExclusive);
+
+        var soldItemIds = soldByItem.Keys.Union(deliveryByItem.Where(d => d.Value > 0).Select(d => d.Key)).Union(staffMealByItem.Keys).ToList();
         var rankedItems = await _db.MenuItems
             .Include(m => m.Category)
             .Where(m => m.IsActive || soldItemIds.Contains(m.Id))
@@ -104,7 +113,7 @@ public sealed class ReportController : Controller
             .Select(g => new CategorySales(g.Key.Name, Sort(g.Select(m =>
             {
                 var sold = soldByItem.GetValueOrDefault(m.Id);
-                return new MenuItemSales(m.Name, sold.Quantity, sold.Amount, deliveryByItem.GetValueOrDefault(m.Id));
+                return new MenuItemSales(m.Name, sold.Quantity, sold.Amount, deliveryByItem.GetValueOrDefault(m.Id), staffMealByItem.GetValueOrDefault(m.Id));
             }), sort, i => i.TotalQuantity, i => i.Amount, i => i.MenuItemName)))
             .ToList();
 
@@ -132,6 +141,7 @@ public sealed class ReportController : Controller
             TotalExpense = totalExpense,
             DeliveryBreakdown = deliveryBreakdown,
             UnclosedDayCount = unclosedDayCount,
+            PendingStaffMealCount = pendingStaffMealCount,
             ChannelBreakdown = channelBreakdown,
             ItemRanking = itemRanking,
             AddOnRanking = addOnRanking,

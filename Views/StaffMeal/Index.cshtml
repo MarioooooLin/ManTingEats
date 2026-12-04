@@ -1,0 +1,291 @@
+@model ManTingEats.Models.StaffMealViewModel
+@using ManTingEats.Models.Commands
+@using ManTingEats.Services
+@{
+    ViewData["Title"] = "員工餐";
+    var isManager = User.IsInRole(AppRoles.Manager);
+    var categories = Model.MenuItems.GroupBy(m => m.CategoryId).ToList();
+}
+
+@* 員工餐（v41）：選品方式比照點餐頁（分類、卡片連點加量、編號輸入），但只記品項與份數，不出單、不需辣度加料備註 *@
+<div class="page-header">
+    <h1 class="mb-1">員工餐</h1>
+    <p class="text-muted mb-0">只記錄品項與份數，<strong>不會出單</strong>，請口頭告訴廚房。成本由店長之後在支出記錄填入。</p>
+</div>
+
+@if (Model.MenuItems.Count == 0)
+{
+    <p class="text-muted">目前沒有上架中的菜單品項。</p>
+}
+else
+{
+    <div class="row g-3 mb-4">
+        <div class="col-lg-7">
+            <div class="card">
+                <div class="card-body">
+                    @if (Model.MenuItems.Any(m => m.Code is not null))
+                    {
+                        <form class="order-code-entry mb-3" id="staffCodeForm" autocomplete="off">
+                            <div class="input-group input-group-lg">
+                                <label class="input-group-text fw-bold" for="staffCodeInput">編號</label>
+                                <input type="text" inputmode="numeric" id="staffCodeInput" class="form-control" placeholder="例：12，兩份打 12*2" />
+                                <button type="submit" class="btn btn-primary px-4">加入</button>
+                            </div>
+                            <div class="small mt-1" id="staffCodeMessage" aria-live="polite"></div>
+                        </form>
+                    }
+                    <ul class="nav nav-pills mb-3 order-category-pills">
+                        @for (var c = 0; c < categories.Count; c++)
+                        {
+                            <li class="nav-item">
+                                <button class="nav-link @(c == 0 ? "active" : "")" data-bs-toggle="pill" data-bs-target="#staff-cat-@categories[c].Key" type="button">@categories[c].First().Category.Name</button>
+                            </li>
+                        }
+                    </ul>
+                    <div class="tab-content">
+                        @for (var c = 0; c < categories.Count; c++)
+                        {
+                            <div class="tab-pane fade @(c == 0 ? "show active" : "")" id="staff-cat-@categories[c].Key">
+                                <div class="row row-cols-2 row-cols-md-4 row-cols-lg-3 row-cols-xl-4 g-2">
+                                    @foreach (var menuItem in categories[c])
+                                    {
+                                        <div class="col">
+                                            <button type="button" class="btn btn-outline-primary w-100 py-3 position-relative menu-item-card staff-item-card"
+                                                    data-id="@menuItem.Id" data-name="@menuItem.Name" data-code="@menuItem.Code">
+                                                <div class="fw-bold">
+                                                    @if (menuItem.Code is not null)
+                                                    {
+                                                        <span class="menu-item-code">@menuItem.Code</span>
+                                                    }
+                                                    @menuItem.Name
+                                                </div>
+                                                <span class="badge rounded-pill bg-danger position-absolute top-0 end-0 m-1 fs-6 menu-item-badge" hidden></span>
+                                            </button>
+                                        </div>
+                                    }
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-5">
+            <div class="card staff-cart">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <span class="fw-bold">這次的員工餐</span>
+                    <span class="text-muted" id="staffCartTotal">0 份</span>
+                </div>
+                <ul class="list-group list-group-flush" id="staffCartList">
+                    <li class="list-group-item text-muted" id="staffCartEmpty">點左邊的品項加入，點一次加 1 份。</li>
+                </ul>
+                <div class="card-body">
+                    <form asp-action="Create" method="post" id="staffMealForm">
+                        <div id="staffMealInputs"></div>
+                        <button type="submit" class="btn btn-primary btn-lg w-100" id="staffMealSubmit" disabled>送出員工餐</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<div class="card">
+    <div class="card-header">今天的員工餐</div>
+    <div class="table-responsive">
+        <table class="table mb-0 align-middle">
+            <thead>
+                <tr>
+                    <th>時間</th>
+                    <th>送出者</th>
+                    <th>品項</th>
+                    <th>成本</th>
+                    @if (isManager)
+                    {
+                        <th class="text-end">操作</th>
+                    }
+                </tr>
+            </thead>
+            <tbody>
+                @if (Model.Today.Count == 0)
+                {
+                    <tr><td colspan="@(isManager ? 5 : 4)" class="text-muted text-center py-3">今天還沒有員工餐</td></tr>
+                }
+                @foreach (var meal in Model.Today)
+                {
+                    <tr>
+                        <td class="text-nowrap">@meal.CreatedAt.ToLocalTime().ToString("HH:mm")</td>
+                        <td>@meal.CreatedByEmployee?.Username</td>
+                        <td>@ManTingEats.Services.StaffMealNote.Summary(meal.Items)</td>
+                        <td class="text-nowrap">
+                            @if (meal.Expense is null)
+                            {
+                                <span class="badge badge-soft-secondary">待填成本</span>
+                            }
+                            else if (isManager)
+                            {
+                                <span>$@meal.Expense.Amount.ToString("F0")</span>
+                            }
+                            else
+                            {
+                                @* 支出金額只有店長看得到（v7），員工只看成本是否已填 *@
+                                <span class="badge badge-soft-success">已填成本</span>
+                            }
+                        </td>
+                        @if (isManager)
+                        {
+                            <td class="text-end">
+                                @if (meal.Expense is null)
+                                {
+                                    <form asp-action="Delete" asp-route-id="@meal.Id" method="post" class="d-inline" onsubmit="return confirm('確定要刪除這筆員工餐？');">
+                                        <button type="submit" class="btn btn-sm btn-outline-danger">刪除</button>
+                                    </form>
+                                }
+                            </td>
+                        }
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        // 員工餐清單（v41）：只存在這個頁面，按「送出員工餐」才一次寫入；上限與後端 StaffMealLimits 相同
+        (() => {
+            const form = document.getElementById('staffMealForm');
+            if (!form) {
+                return;
+            }
+            const maxLines = @StaffMealLimits.MaxLines;
+            const maxQuantity = @StaffMealLimits.MaxQuantity;
+            const cards = [...document.querySelectorAll('.staff-item-card')];
+            const list = document.getElementById('staffCartList');
+            const empty = document.getElementById('staffCartEmpty');
+            const total = document.getElementById('staffCartTotal');
+            const submit = document.getElementById('staffMealSubmit');
+            const inputs = document.getElementById('staffMealInputs');
+            const cart = new Map();   // id → { name, quantity }，Map 保留加入順序
+            let submitting = false;
+
+            const add = (id, name, quantity = 1) => {
+                const line = cart.get(id);
+                if (!line && cart.size >= maxLines) {
+                    return `一筆員工餐最多 ${maxLines} 種品項`;
+                }
+                const next = (line?.quantity ?? 0) + quantity;
+                if (next > maxQuantity) {
+                    return `每個品項最多 ${maxQuantity} 份`;
+                }
+                cart.set(id, { name, quantity: next });
+                render();
+                return null;
+            };
+
+            const render = () => {
+                list.querySelectorAll('.staff-cart-line').forEach(li => li.remove());
+                let sum = 0;
+                cart.forEach((line, id) => {
+                    sum += line.quantity;
+                    const li = document.createElement('li');
+                    li.className = 'list-group-item d-flex align-items-center gap-2 staff-cart-line';
+                    const name = document.createElement('span');
+                    name.className = 'flex-grow-1 fw-bold';
+                    name.textContent = line.name;
+                    const group = document.createElement('div');
+                    group.className = 'btn-group';
+                    const button = (text, label, onClick) => {
+                        const b = document.createElement('button');
+                        b.type = 'button';
+                        b.className = 'btn btn-outline-secondary staff-qty-btn';
+                        b.textContent = text;
+                        b.setAttribute('aria-label', label);
+                        b.addEventListener('click', onClick);
+                        return b;
+                    };
+                    const qty = document.createElement('span');
+                    qty.className = 'btn btn-outline-secondary disabled staff-qty-value';
+                    qty.textContent = line.quantity;
+                    group.append(
+                        button('−', '減少', () => { line.quantity > 1 ? line.quantity-- : cart.delete(id); render(); }),
+                        qty,
+                        button('＋', '增加', () => add(id, line.name)));
+                    const remove = button('✕', '移除', () => { cart.delete(id); render(); });
+                    remove.className = 'btn btn-link text-muted staff-qty-btn';
+                    li.append(name, group, remove);
+                    list.appendChild(li);
+                });
+                empty.hidden = cart.size > 0;
+                total.textContent = `${sum} 份`;
+                submit.disabled = cart.size === 0;
+                cards.forEach(card => {
+                    const badge = card.querySelector('.menu-item-badge');
+                    const line = cart.get(card.dataset.id);
+                    badge.hidden = !line;
+                    badge.textContent = line?.quantity ?? '';
+                });
+            };
+
+            cards.forEach(card => card.addEventListener('click', () => {
+                const error = add(card.dataset.id, card.dataset.name);
+                if (error) {
+                    alertMessage(error);
+                }
+            }));
+
+            // 編號快速輸入：比照點餐頁，「12」加 1 份、「12*2」加 2 份
+            const codeForm = document.getElementById('staffCodeForm');
+            const message = document.getElementById('staffCodeMessage');
+            const alertMessage = text => {
+                if (message) {
+                    message.textContent = text;
+                    message.className = 'small mt-1 text-danger';
+                }
+            };
+            codeForm?.addEventListener('submit', event => {
+                event.preventDefault();
+                const input = document.getElementById('staffCodeInput');
+                const match = input.value.trim().match(/^(\S+?)(?:\s*[*xX×]\s*(\d+))?$/);
+                const card = match && cards.find(c => c.dataset.code === match[1]);
+                if (!card) {
+                    alertMessage(`找不到編號「${input.value.trim()}」`);
+                    return;
+                }
+                const error = add(card.dataset.id, card.dataset.name, Math.max(1, parseInt(match[2] ?? '1', 10)));
+                if (error) {
+                    alertMessage(error);
+                    return;
+                }
+                message.textContent = `已加入 ${card.dataset.name}`;
+                message.className = 'small mt-1 text-success';
+                input.value = '';
+                input.focus();
+            });
+
+            form.addEventListener('submit', () => {
+                inputs.replaceChildren();
+                [...cart.entries()].forEach(([id, line], i) => {
+                    for (const [field, value] of [['MenuItemId', id], ['Quantity', line.quantity]]) {
+                        const hidden = document.createElement('input');
+                        hidden.type = 'hidden';
+                        hidden.name = `Items[${i}].${field}`;
+                        hidden.value = value;
+                        inputs.appendChild(hidden);
+                    }
+                });
+                submitting = true;
+                submit.disabled = true;   // 避免連點重複送出
+            });
+
+            // 清單還沒送出就離開時提醒（比照點餐頁）
+            window.addEventListener('beforeunload', event => {
+                if (cart.size > 0 && !submitting) {
+                    event.preventDefault();
+                    event.returnValue = '';
+                }
+            });
+        })();
+    </script>
+}

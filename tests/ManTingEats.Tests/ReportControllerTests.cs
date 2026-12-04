@@ -2,6 +2,7 @@ using ManTingEats.Controllers;
 using ManTingEats.Models;
 using ManTingEats.Models.Entities;
 using ManTingEats.Models.Enums;
+using ManTingEats.Services;
 using Microsoft.AspNetCore.Mvc;
 using Xunit;
 using static ManTingEats.Tests.OrderControllerTestHost;
@@ -321,5 +322,79 @@ public sealed class ReportControllerTests : IDisposable
         var report = await LoadReport();
 
         Assert.Empty(report.AddOnRanking);
+    }
+
+    // ── 員工餐份數（v41） ─────────────────────────────
+
+    private void SeedStaffMeal(int menuItemId, int quantity, int? expenseId = null, DateTime? businessDate = null)
+    {
+        using var db = _host.CreateDbContext();
+        db.StaffMeals.Add(new StaffMeal
+        {
+            BusinessDate = businessDate ?? TaipeiTime.BusinessToday,
+            CreatedByEmployeeId = EmployeeId,
+            ExpenseId = expenseId,
+            Items = [new StaffMealItem { MenuItemId = menuItemId, MenuItemName = "x", Quantity = quantity }]
+        });
+        db.SaveChanges();
+    }
+
+    [Fact]
+    public async Task Report_StaffMealQuantity_InTotal_NotInAmount()
+    {
+        _host.SeedOrder(OrderStatus.Open, WithEggs(0));
+        CompleteAll();
+        SeedStaffMeal(CustomItemId, 2);
+
+        var report = await LoadReport();
+
+        // 員工餐只增加份數（叫貨看總消耗），金額與占比仍只算店內，品項＋加料－折扣＝營收的對帳不變
+        var item = report.ItemRankingByCategory.SelectMany(c => c.Items).Single(i => i.MenuItemName == "爆辣冷麵");
+        Assert.Equal((1, 2, 3, 120m), (item.Quantity, item.StaffMealQuantity, item.TotalQuantity, item.Amount));
+        Assert.Equal(2, report.ItemRankingByCategory.Single().StaffMealQuantity);
+        Assert.Equal(120m, report.ItemSalesTotal);
+    }
+
+    [Fact]
+    public async Task Report_ItemWithOnlyStaffMeal_IsStillUnsold()
+    {
+        SeedStaffMeal(SimpleItemId, 1);
+
+        var report = await LoadReport();
+
+        var item = report.ItemRankingByCategory.SelectMany(c => c.Items).Single(i => i.MenuItemName == "酸梅湯");
+        Assert.Equal(1, item.StaffMealQuantity);
+        Assert.True(item.IsUnsold);   // 員工吃了不算賣出
+    }
+
+    [Fact]
+    public async Task Report_InactiveItemWithStaffMeal_IsListed()
+    {
+        SeedStaffMeal(InactiveItemId, 1);
+
+        var report = await LoadReport();
+
+        Assert.Contains(report.ItemRankingByCategory.SelectMany(c => c.Items), i => i.MenuItemName == "停賣品" && i.StaffMealQuantity == 1);
+    }
+
+    [Fact]
+    public async Task Report_PendingStaffMealCount_CountsUnfilledInRange()
+    {
+        int expenseId;
+        using (var db = _host.CreateDbContext())
+        {
+            var expense = new Expense { Date = TaipeiTime.BusinessToday, Category = ExpenseCategory.StaffMeal, Amount = 150m };
+            db.Expenses.Add(expense);
+            db.SaveChanges();
+            expenseId = expense.Id;
+        }
+        SeedStaffMeal(SimpleItemId, 1);                                                    // 今天、待填
+        SeedStaffMeal(SimpleItemId, 1, expenseId);                                         // 今天、已填
+        SeedStaffMeal(SimpleItemId, 1, businessDate: TaipeiTime.BusinessToday.AddDays(-3)); // 不在期間
+
+        var report = await LoadReport();
+
+        Assert.Equal(1, report.PendingStaffMealCount);
+        Assert.Equal(150m, report.TotalExpense);
     }
 }

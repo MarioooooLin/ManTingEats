@@ -26,6 +26,35 @@
     </div>
 </div>
 
+@* 員工餐待填成本（v41）：員工點員工餐只記份數，店長在這裡逐筆填成本，填入後自動新增一筆「員工餐」支出；不受上方查詢條件影響 *@
+@if (Model.PendingStaffMeals.Count > 0)
+{
+    <div class="card mb-4 border-warning staff-meal-pending">
+        <div class="card-header bg-warning-subtle fw-bold">員工餐待填成本（@Model.PendingStaffMeals.Count 筆）</div>
+        <ul class="list-group list-group-flush">
+            @foreach (var meal in Model.PendingStaffMeals)
+            {
+                <li class="list-group-item">
+                    <form asp-action="FillStaffMealCost" method="post" class="row g-2 align-items-center">
+                        <input type="hidden" name="staffMealId" value="@meal.Id" />
+                        <div class="col-12 col-md">
+                            <div class="fw-bold">@meal.BusinessDate.ToString("yyyy-MM-dd") <span class="text-muted fw-normal small">@meal.CreatedByEmployee?.Username</span></div>
+                            <div>@ManTingEats.Services.StaffMealNote.Summary(meal.Items)</div>
+                        </div>
+                        <div class="col-auto">
+                            <div class="input-group">
+                                <span class="input-group-text">$</span>
+                                <input type="number" name="amount" class="form-control staff-meal-cost" min="1" max="10000000" step="1" inputmode="numeric" required aria-label="成本金額" />
+                                <button type="submit" class="btn btn-primary">填入</button>
+                            </div>
+                        </div>
+                    </form>
+                </li>
+            }
+        </ul>
+    </div>
+}
+
 @* 總額放大＋分類小計（v35）：原本總額是一行灰字容易漏看；小計可點，直接篩選該分類（保留日期條件） *@
 <div class="card mb-4">
     <div class="card-body">

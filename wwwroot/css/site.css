@@ -1092,3 +1092,93 @@ tr.row-link > td {
   font-size: 2.25rem;
   margin-right: 0.25rem;
 }
+
+/* 員工餐（v41）：清單在 iPad 橫放時固定在右側，份數按鈕維持 44px 觸控範圍 */
+@media (min-width: 992px) {
+  .staff-cart {
+    position: sticky;
+    top: 1rem;
+  }
+}
+
+.staff-qty-btn,
+.staff-qty-value {
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.staff-qty-value {
+  opacity: 1 !important;
+  font-weight: 700;
+}
+
+.staff-meal-cost {
+  width: 8rem;
+}
+
+/* ── header 選單加大（v41）：iPad 橫放時選項原本只有 48px 寬且緊鄰，容易按錯 ── */
+/* 目前頁面改淡橘底（取代底線），按下時整塊變色，看得出按到哪一個 */
+.navbar-nav .nav-link.active::after {
+  content: none;
+}
+
+.navbar-nav .nav-link.active {
+  background-color: var(--brand-primary-light);
+  border-radius: .5rem;
+}
+
+.navbar-nav .nav-link:active {
+  background-color: #ffd8a8;
+  border-radius: .5rem;
+}
+
+.navbar .dropdown-item {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+
+@media (min-width: 992px) {
+  .navbar-nav {
+    gap: 4px;
+  }
+
+  .navbar-expand-lg .navbar-nav .nav-link {
+    min-height: 48px;
+    min-width: 64px;
+    padding-left: .9rem;
+    padding-right: .9rem;
+    font-size: 1.0625rem;
+    justify-content: center;
+    border-radius: .5rem;
+  }
+}
+
+/* iPad 橫放寬度不足時左上角只留圖示，寬度讓給選單 */
+@media (min-width: 992px) and (max-width: 1279.98px) {
+  .navbar-brand-text {
+    display: none;
+  }
+
+  /* 1024px 寬（較舊 iPad 橫放）時 .9rem 留白需 1029px 會擠成兩行，此區間縮為 .75rem（實測需 991px） */
+  .navbar-expand-lg .navbar-nav .nav-link {
+    padding-left: .75rem;
+    padding-right: .75rem;
+  }
+}
+
+/* iPad 直放收合選單：每項整列大按鈕＋分隔線，☰ 按鈕放大 */
+@media (max-width: 991.98px) {
+  .navbar-collapse .nav-link {
+    min-height: 52px;
+    border-bottom: 1px solid var(--bs-border-color-translucent);
+  }
+
+  .navbar-toggler {
+    width: 48px;
+    height: 48px;
+  }
+}

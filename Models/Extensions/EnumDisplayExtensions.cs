@@ -27,6 +27,7 @@ public static class EnumDisplayExtensions
         ExpenseCategory.Payroll => "人事薪資",
         ExpenseCategory.Equipment => "設備/耗材",
         ExpenseCategory.Other => "其他",
+        ExpenseCategory.StaffMeal => "員工餐",
         _ => category.ToString()
     };
 

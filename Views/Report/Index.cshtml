@@ -35,6 +35,11 @@
 {
     <div class="alert alert-warning">此區間有 @Model.UnclosedDayCount 個營業日尚未日結，這些天的外送營業額與實收未計入。</div>
 }
+@* 員工餐成本由店長逐筆補填（v41），未填的還沒算進支出與淨利 *@
+@if (Model.PendingStaffMealCount > 0)
+{
+    <div class="alert alert-warning">此區間尚有 @Model.PendingStaffMealCount 筆員工餐待填成本，未計入支出與淨利。<a asp-controller="Expense" asp-action="Index" class="alert-link">到支出記錄填成本</a></div>
+}
 
 <div class="row g-3 mb-3">
     <div class="col-md-6 col-xl-3">
@@ -153,6 +158,7 @@
                 <th>品項</th>
                 <th class="text-end">店內</th>
                 <th class="text-end">外送</th>
+                <th class="text-end">員工餐</th>
                 <th class="text-end">合計</th>
                 <th class="text-end">金額</th>
                 <th class="text-end">占比</th>
@@ -161,7 +167,7 @@
         @if (Model.ItemRankingByCategory.Count == 0)
         {
             <tbody>
-                <tr><td colspan="6" class="text-muted text-center py-3">此區間無銷售資料</td></tr>
+                <tr><td colspan="7" class="text-muted text-center py-3">此區間無銷售資料</td></tr>
             </tbody>
         }
         @for (var c = 0; c < Model.ItemRankingByCategory.Count; c++)
@@ -178,6 +184,7 @@
                     </th>
                     <th class="text-end">@category.Quantity</th>
                     <th class="text-end">@category.DeliveryQuantity</th>
+                    <th class="text-end">@category.StaffMealQuantity</th>
                     <th class="text-end">@category.TotalQuantity</th>
                     <th class="text-end">$@category.Amount.ToString("F0")</th>
                     <th class="text-end">@ManTingEats.Models.ReportViewModel.ShareText(Model.ShareOf(category.Amount))</th>
@@ -194,6 +201,7 @@
                         </td>
                         <td class="text-end">@item.Quantity</td>
                         <td class="text-end">@item.DeliveryQuantity</td>
+                        <td class="text-end">@item.StaffMealQuantity</td>
                         <td class="text-end fw-bold">@item.TotalQuantity</td>
                         <td class="text-end">$@item.Amount.ToString("F0")</td>
                         <td class="text-end">@(item.Quantity == 0 ? "—" : ManTingEats.Models.ReportViewModel.ShareText(Model.ShareOf(item.Amount)))</td>
@@ -203,7 +211,7 @@
         }
     </table>
     </div>
-    <div class="card-footer small text-muted">店內＝內用＋外帶的已結帳訂單。占比為占品項銷售總額（$@Model.ItemSalesTotal.ToString("F0")，原價、不含加料）的比例；外送份數來自每個營業日最後一次日結的登記（尚未日結的日子不在內），沒有單價，不計入金額與占比；份數排序依合計；分類依品項目前所屬分類計算。</div>
+    <div class="card-footer small text-muted">店內＝內用＋外帶的已結帳訂單。占比為占品項銷售總額（$@Model.ItemSalesTotal.ToString("F0")，原價、不含加料）的比例；外送份數來自每個營業日最後一次日結的登記（尚未日結的日子不在內），沒有單價，不計入金額與占比；員工餐為員工點的份數（依營業日），不是營收、只計份數，也不算「賣出」；合計＝店內＋外送＋員工餐，份數排序依合計；分類依品項目前所屬分類計算。</div>
 </div>
 
 <div class="card">

@@ -56,6 +56,12 @@ public sealed class ExpenseController : Controller
         // 支出總額需涵蓋所有符合條件的資料，不能只加總目前這一頁
         var totalAmount = await query.SumAsync(e => e.Amount);
         var results = await PagedList<Expense>.CreateAsync(query.OrderByDescending(e => e.Date).ThenByDescending(e => e.Id), page);
+        var pendingStaffMeals = await _db.StaffMeals
+            .Include(m => m.Items)
+            .Include(m => m.CreatedByEmployee)
+            .Where(m => m.ExpenseId == null)
+            .OrderBy(m => m.BusinessDate).ThenBy(m => m.Id)
+            .ToListAsync();
 
         return View(new ExpenseSearchViewModel
         {
@@ -64,8 +70,69 @@ public sealed class ExpenseController : Controller
             Category = category,
             Results = results,
             TotalAmount = totalAmount,
-            CategoryTotals = categoryTotals
+            CategoryTotals = categoryTotals,
+            PendingStaffMeals = pendingStaffMeals
         });
+    }
+
+    /// <summary>
+    /// 員工餐填成本（v41）：每筆員工餐各自填，填入時才產生一筆「員工餐」支出（日期＝員工餐的營業日，不是填寫當天）。
+    /// 兩台裝置同時按填入時，以「ExpenseId 仍為空才更新」的條件更新搶占，只有一筆支出會留下，另一筆整個交易退回。
+    /// </summary>
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> FillStaffMealCost(int staffMealId, decimal amount)
+    {
+        // 金額規則同一般支出（CreateExpenseCommand.Amount）：1～10,000,000 的整數
+        if (amount < 1 || amount > 10_000_000 || amount != decimal.Truncate(amount))
+        {
+            TempData["Error"] = "金額需為 1 到 10,000,000 的整數。";
+            return RedirectToAction(nameof(Index));
+        }
+
+        var meal = await _db.StaffMeals.Include(m => m.Items).SingleOrDefaultAsync(m => m.Id == staffMealId);
+        if (meal is null)
+        {
+            return NotFound();
+        }
+        if (meal.ExpenseId is not null)
+        {
+            TempData["Error"] = "此筆員工餐已填成本。";
+            return RedirectToAction(nameof(Index));
+        }
+
+        await using var transaction = await _db.Database.BeginTransactionAsync();
+        var expense = new Expense
+        {
+            Date = meal.BusinessDate,
+            Category = ExpenseCategory.StaffMeal,
+            Amount = amount,
+            Note = StaffMealNote.Build(meal.Items)
+        };
+        _db.Expenses.Add(expense);
+        await _db.SaveChangesAsync();
+        var claimed = await _db.StaffMeals
+            .Where(m => m.Id == staffMealId && m.ExpenseId == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(m => m.ExpenseId, expense.Id));
+        if (claimed == 0)
+        {
+            await transaction.RollbackAsync();
+            TempData["Error"] = "此筆員工餐已填成本。";
+            return RedirectToAction(nameof(Index));
+        }
+        await transaction.CommitAsync();
+
+        TempData["Success"] = $"已填入員工餐成本 ${amount:F0}。";
+        return RedirectToAction(nameof(Index));
+    }
+
+    /// <summary>員工餐支出只由填成本產生（v41），手動新增或改成員工餐分類會和員工餐紀錄對不上；原本就是員工餐的可維持。</summary>
+    private void ValidateStaffMealCategory(ExpenseCategory category, ExpenseCategory? original, string fieldName)
+    {
+        if (category == ExpenseCategory.StaffMeal && original != ExpenseCategory.StaffMeal)
+        {
+            ModelState.AddModelError(fieldName, "員工餐支出請從上方「員工餐待填成本」填入");
+        }
     }
 
     [HttpGet]
@@ -80,6 +147,7 @@ public sealed class ExpenseController : Controller
     public async Task<IActionResult> Create(CreateExpenseCommand command)
     {
         ValidateExpenseDate(command.Date, nameof(command.Date));
+        ValidateStaffMealCategory(command.Category, null, nameof(command.Category));
         if (!ModelState.IsValid)
         {
             return View(command);
@@ -114,15 +182,16 @@ public sealed class ExpenseController : Controller
     public async Task<IActionResult> Edit(UpdateExpenseCommand command)
     {
         ValidateExpenseDate(command.Date, nameof(command.Date));
-        if (!ModelState.IsValid)
-        {
-            return View(command);
-        }
-
         var expense = await _db.Expenses.FindAsync(command.Id);
         if (expense is null)
         {
             return NotFound();
+        }
+
+        ValidateStaffMealCategory(command.Category, expense.Category, nameof(command.Category));
+        if (!ModelState.IsValid)
+        {
+            return View(command);
         }
 
         expense.Date = command.Date;
