@@ -124,6 +124,22 @@ public sealed class StaffMealControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task Delete_FromDailyClosing_ReturnsToThatDaysClosingPage()
+    {
+        // 日結頁可刪前幾天送錯的員工餐（員工餐頁只列今天），刪完回到同一天的日結頁
+        var yesterday = TaipeiTime.BusinessToday.AddDays(-1);
+        var mealId = SeedMeal(businessDate: yesterday);
+
+        var result = await CreateController(manager: true).Delete(mealId, returnDate: yesterday);
+
+        var redirect = Assert.IsType<RedirectToActionResult>(result);
+        Assert.Equal(("Index", "DailyClosing"), (redirect.ActionName, redirect.ControllerName));
+        Assert.Equal(yesterday.ToString("yyyy-MM-dd"), redirect.RouteValues!["date"]);
+        using var db = _host.CreateDbContext();
+        Assert.Empty(db.StaffMeals);
+    }
+
+    [Fact]
     public void Permissions_AnyoneCanOrder_OnlyManagerCanDeleteAndSaveCosts()
     {
         Assert.Null(typeof(StaffMealController).GetCustomAttribute<AuthorizeAttribute>()!.Roles);

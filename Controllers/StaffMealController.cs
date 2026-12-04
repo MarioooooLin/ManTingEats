@@ -97,11 +97,14 @@ public sealed class StaffMealController : Controller
         return RedirectToAction(nameof(Index));
     }
 
-    /// <summary>送錯時由店長刪除；成本只記在員工餐本身（v42），已填成本的也能直接刪，不會留下孤兒資料。</summary>
+    /// <summary>
+    /// 送錯時由店長刪除；成本只記在員工餐本身（v42），已填成本的也能直接刪，不會留下孤兒資料。
+    /// 從日結頁刪除時帶 returnDate，刪完回到該日日結頁（員工餐頁只列今天，前幾天送錯的要在日結頁刪）。
+    /// </summary>
     [HttpPost]
     [ValidateAntiForgeryToken]
     [Authorize(Roles = AppRoles.Manager)]
-    public async Task<IActionResult> Delete(int id)
+    public async Task<IActionResult> Delete(int id, DateTime? returnDate = null)
     {
         var meal = await _db.StaffMeals.FindAsync(id);
         if (meal is null)
@@ -112,7 +115,7 @@ public sealed class StaffMealController : Controller
         _db.StaffMeals.Remove(meal);
         await _db.SaveChangesAsync();
         TempData["Success"] = "已刪除員工餐。";
-        return RedirectToAction(nameof(Index));
+        return returnDate is { } date ? RedirectToDailyClosing(date.Date) : RedirectToAction(nameof(Index));
     }
 
     /// <summary>

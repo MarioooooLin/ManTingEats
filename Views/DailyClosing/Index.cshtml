@@ -318,10 +318,16 @@
                                 @if (isManager)
                                 {
                                     <input type="hidden" name="costs[@i].StaffMealId" value="@meal.Id" />
-                                    <div class="input-group">
-                                        <span class="input-group-text">$</span>
-                                        <input type="number" name="costs[@i].Cost" value="@meal.Cost?.ToString("F0")" class="form-control staff-meal-cost"
-                                               min="1" max="10000000" step="1" inputmode="numeric" placeholder="待填" aria-label="員工餐成本" />
+                                    <div class="d-flex gap-2">
+                                        <div class="input-group">
+                                            <span class="input-group-text">$</span>
+                                            <input type="number" name="costs[@i].Cost" value="@meal.Cost?.ToString("F0")" class="form-control staff-meal-cost"
+                                                   min="1" max="10000000" step="1" inputmode="numeric" placeholder="待填" aria-label="員工餐成本" />
+                                        </div>
+                                        @* 刪除送錯的員工餐（店長）：表單不能巢狀，改用 formaction 送到 Delete；formnovalidate 讓其他列金額未填完也能刪 *@
+                                        <button type="submit" class="btn btn-outline-danger text-nowrap"
+                                                formaction="@Url.Action("Delete", "StaffMeal", new { id = meal.Id, returnDate = Model.BusinessDate.ToString("yyyy-MM-dd") })" formnovalidate
+                                                onclick="return confirm('確定要刪除這筆員工餐？');">刪除</button>
                                     </div>
                                 }
                                 else
