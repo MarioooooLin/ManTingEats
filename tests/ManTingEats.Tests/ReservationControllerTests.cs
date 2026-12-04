@@ -47,7 +47,7 @@ public sealed class ReservationControllerTests : IDisposable
     public async Task Edit_UpdatesAllFields()
     {
         var id = SeedReservation(TaipeiTime.Now.AddDays(1));
-        var newTime = TaipeiTime.Now.AddDays(2);
+        var newTime = TaipeiTime.Today.AddDays(2).AddHours(19);   // 固定在可訂時段（v40 限 17:30～01:00），不受執行測試的時間影響
 
         var result = await CreateController().Edit(new UpdateReservationCommand(id, "陳大文", "0987654321", 4, newTime));
 

@@ -22,21 +22,40 @@
     "需要記桌號時，才用右上角的<strong>指定桌號開單</strong>；查已結帳或以前的單用選單的<strong>訂單查詢</strong>。"
 })
 
+@* 內用出完單回到這裡（v40）：大字顯示單號；一鍵開單先停用 1.5 秒，避免以為沒反應再點一下而多開一張單 *@
+@{
+    var printedOrderNumber = TempData["PrintedOrderNumber"]?.ToString();
+    var createCooldown = printedOrderNumber is not null;
+}
+@if (createCooldown)
+{
+    <div class="alert alert-success printed-banner" role="status">
+        <span class="printed-banner-number">#@printedOrderNumber</span> 已出單
+    </div>
+}
+
 @* 一鍵開單（v19）：店內沒有桌號安排，按一下就建單並進入點餐，客人以顧客聯上的單號辨識訂單 *@
 <div class="row g-3 mb-4">
     <div class="col-6">
         <form asp-action="Create" method="post">
             <input type="hidden" name="Channel" value="@OrderChannel.DineIn" />
-            <button type="submit" class="btn btn-primary btn-lg w-100 py-4 fs-3 fw-bold">內用</button>
+            <button type="submit" class="btn btn-primary btn-lg w-100 py-4 fs-3 fw-bold" disabled="@createCooldown" data-create-cooldown="@createCooldown">內用</button>
         </form>
     </div>
     <div class="col-6">
         <form asp-action="Create" method="post">
             <input type="hidden" name="Channel" value="@OrderChannel.Takeout" />
-            <button type="submit" class="btn btn-outline-primary border-2 btn-lg w-100 py-4 fs-3 fw-bold">外帶</button>
+            <button type="submit" class="btn btn-outline-primary border-2 btn-lg w-100 py-4 fs-3 fw-bold" disabled="@createCooldown" data-create-cooldown="@createCooldown">外帶</button>
         </form>
     </div>
 </div>
+@if (createCooldown)
+{
+    <script>
+        // 1.5 秒後恢復一鍵開單；停用中按鈕本來就淡化（Bootstrap disabled 樣式），不必另外處理點擊
+        setTimeout(() => document.querySelectorAll('[data-create-cooldown]').forEach(button => button.disabled = false), 1500);
+    </script>
+}
 
 @* 依單號找單（v35）：客人報單號時直接輸入，不必在列表裡找；iPad 跳出數字鍵盤 *@
 <form asp-action="Find" method="get" class="order-find mb-4" role="search">

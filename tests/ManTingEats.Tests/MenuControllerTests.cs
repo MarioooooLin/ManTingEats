@@ -136,56 +136,47 @@ public sealed class MenuControllerTests : IDisposable
     }
 
     [Fact]
-    public async Task MoveCategory_Up_SwapsWithPrevious()
-    {
-        SeedCategory("喝", sortOrder: 1);
-        var otherId = SeedCategory("其他", sortOrder: 2);
-
-        await CreateController().MoveCategory(otherId, direction: -1);
-
-        Assert.Equal(["吃", "其他", "喝"], CategoryNamesInOrder());
-    }
-
-    [Fact]
-    public async Task MoveCategory_FirstUpOrLastDown_KeepsOrder()
+    public async Task ReorderCategories_AppliesDraggedOrder()
     {
         var drinkId = SeedCategory("喝", sortOrder: 1);
+        var otherId = SeedCategory("其他", sortOrder: 2);
 
-        await CreateController().MoveCategory(OrderControllerTestHost.CategoryId, direction: -1);
-        await CreateController().MoveCategory(drinkId, direction: 1);
+        var result = await CreateController().ReorderCategories([otherId, OrderControllerTestHost.CategoryId, drinkId]);
 
-        Assert.Equal(["吃", "喝"], CategoryNamesInOrder());
+        Assert.IsType<NoContentResult>(result);
+        Assert.Equal(["其他", "吃", "喝"], CategoryNamesInOrder());
     }
 
     [Fact]
-    public async Task MoveCategory_SkipsInactiveCategoriesAndKeepsTheirPosition()
+    public async Task ReorderCategories_InactiveCategoryKeepsItsPosition()
     {
-        // 停用分類收在列表最下方、不在點餐頁出現，上移應直接越過它與上一個啟用分類交換
+        // 停用分類收在列表最下方、不在點餐頁出現，也不能拖；啟用分類依新順序填回原本的位置，停用的不動
         SeedCategory("季節限定", sortOrder: 1, isActive: false);
         var drinkId = SeedCategory("喝", sortOrder: 2);
 
-        await CreateController().MoveCategory(drinkId, direction: -1);
+        await CreateController().ReorderCategories([drinkId, OrderControllerTestHost.CategoryId]);
 
         Assert.Equal(["喝", "季節限定", "吃"], CategoryNamesInOrder());
     }
 
     [Fact]
-    public async Task MoveCategory_InactiveCategory_KeepsOrder()
+    public async Task ReorderCategories_IdsNotMatchingActiveCategories_ReturnsConflict()
     {
         var seasonalId = SeedCategory("季節限定", sortOrder: 1, isActive: false);
+        var drinkId = SeedCategory("喝", sortOrder: 2);
 
-        await CreateController().MoveCategory(seasonalId, direction: -1);
-
-        Assert.Equal(["吃", "季節限定"], CategoryNamesInOrder());
+        Assert.IsType<ConflictResult>(await CreateController().ReorderCategories([drinkId]));
+        Assert.IsType<ConflictResult>(await CreateController().ReorderCategories([drinkId, OrderControllerTestHost.CategoryId, seasonalId]));
+        Assert.Equal(["吃", "季節限定", "喝"], CategoryNamesInOrder());
     }
 
     [Fact]
-    public async Task MoveCategory_DuplicateSortOrders_StillMovesAndRenumbers()
+    public async Task ReorderCategories_DuplicateSortOrders_Renumbers()
     {
-        // 排序值重複時只交換數值會無效，因此交換後依新順序重新編號
+        // 舊資料排序值重複時，依新順序整批重新編號 0..n
         var drinkId = SeedCategory("喝", sortOrder: 0);
 
-        await CreateController().MoveCategory(drinkId, direction: -1);
+        await CreateController().ReorderCategories([drinkId, OrderControllerTestHost.CategoryId]);
 
         Assert.Equal(["喝", "吃"], CategoryNamesInOrder());
         using var db = _host.CreateDbContext();
@@ -324,5 +315,81 @@ public sealed class MenuControllerTests : IDisposable
 
         using var check = _host.CreateDbContext();
         Assert.Null(check.MenuItems.Single(m => m.Id == OrderControllerTestHost.SimpleItemId).Code);
+    }
+    // ── 品項在分類內排序（v40） ──────────────────────────
+
+    /// <summary>直接設定排序值：酸梅湯 0、停賣品（已下架）1、爆辣冷麵 2。</summary>
+    private void SetItemOrder()
+    {
+        using var db = _host.CreateDbContext();
+        db.MenuItems.Single(m => m.Id == OrderControllerTestHost.SimpleItemId).SortOrder = 0;
+        db.MenuItems.Single(m => m.Id == OrderControllerTestHost.InactiveItemId).SortOrder = 1;
+        db.MenuItems.Single(m => m.Id == OrderControllerTestHost.CustomItemId).SortOrder = 2;
+        db.SaveChanges();
+    }
+
+    private List<string> ItemNamesInOrder(int categoryId)
+    {
+        using var db = _host.CreateDbContext();
+        return db.MenuItems.Where(m => m.CategoryId == categoryId).OrderBy(m => m.SortOrder).ThenBy(m => m.Name).Select(m => m.Name).ToList();
+    }
+
+    [Fact]
+    public async Task ReorderItems_AppliesDraggedOrder_InactiveKeepsPosition_OtherCategoryUntouched()
+    {
+        SetItemOrder();
+        var drinkId = SeedCategory("喝", sortOrder: 1);
+        SeedItem("可樂", drinkId, isActive: true);
+
+        var result = await CreateController().ReorderItems(OrderControllerTestHost.CategoryId,
+            [OrderControllerTestHost.CustomItemId, OrderControllerTestHost.SimpleItemId]);
+
+        // 只送上架品項；已下架的停賣品留在原本的第 2 位，重新上架後回到原處
+        Assert.IsType<NoContentResult>(result);
+        Assert.Equal(["爆辣冷麵", "停賣品", "酸梅湯"], ItemNamesInOrder(OrderControllerTestHost.CategoryId));
+        Assert.Equal(["可樂"], ItemNamesInOrder(drinkId));
+    }
+
+    [Theory]
+    [InlineData(new[] { OrderControllerTestHost.CustomItemId })]                                                              // 少一個
+    [InlineData(new[] { OrderControllerTestHost.CustomItemId, OrderControllerTestHost.CustomItemId })]                        // 重複
+    [InlineData(new[] { OrderControllerTestHost.CustomItemId, OrderControllerTestHost.SimpleItemId, OrderControllerTestHost.InactiveItemId })] // 含已下架
+    public async Task ReorderItems_StaleIds_ReturnsConflict_AndKeepsOrder(int[] ids)
+    {
+        SetItemOrder();
+
+        var result = await CreateController().ReorderItems(OrderControllerTestHost.CategoryId, ids);
+
+        // 頁面過期（別台改過上下架）時不依舊畫面亂排，前端收到 409 會還原並請使用者重新整理
+        Assert.IsType<ConflictResult>(result);
+        Assert.Equal(["酸梅湯", "停賣品", "爆辣冷麵"], ItemNamesInOrder(OrderControllerTestHost.CategoryId));
+    }
+
+    [Fact]
+    public async Task CreateAndChangeCategory_PlaceItemAtEndOfCategory()
+    {
+        SetItemOrder();
+        var drinkId = SeedCategory("喝", sortOrder: 1);
+        SeedItem("可樂", drinkId, isActive: true);
+
+        await CreateController().Create(new CreateMenuItemCommand("麻醬麵", OrderControllerTestHost.CategoryId, 80m));
+        await CreateController().Edit(new UpdateMenuItemCommand(OrderControllerTestHost.SimpleItemId, "酸梅湯", drinkId, 100m));
+
+        Assert.Equal("麻醬麵", ItemNamesInOrder(OrderControllerTestHost.CategoryId).Last());
+        Assert.Equal(["可樂", "酸梅湯"], ItemNamesInOrder(drinkId));
+    }
+
+    [Fact]
+    public async Task OrderDetails_ListsMenuItemsInSortOrder()
+    {
+        SetItemOrder();
+        await CreateController().ReorderItems(OrderControllerTestHost.CategoryId,
+            [OrderControllerTestHost.CustomItemId, OrderControllerTestHost.SimpleItemId]);
+        var orderId = _host.SeedOrder();
+
+        var result = await _host.CreateController().Details(orderId);
+
+        var model = Assert.IsType<OrderDetailsViewModel>(Assert.IsType<ViewResult>(result).Model);
+        Assert.Equal(["爆辣冷麵", "酸梅湯"], model.ActiveMenuItems.Select(m => m.Name));
     }
 }

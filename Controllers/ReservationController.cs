@@ -21,8 +21,11 @@ public sealed class ReservationController : Controller
 
     public async Task<IActionResult> Index(string? customerName, DateTime? date, int page = 1)
     {
+        // 拉回合理範圍（v40）：9999-12-31 原本在加一天時丟例外
+        date = QueryDates.Clamp(date);
+        customerName = TextInput.Clean(customerName);
         var query = _db.Reservations.AsQueryable();
-        var hasName = !string.IsNullOrWhiteSpace(customerName);
+        var hasName = customerName is not null;
 
         if (hasName)
         {
@@ -77,8 +80,8 @@ public sealed class ReservationController : Controller
 
         _db.Reservations.Add(new Reservation
         {
-            CustomerName = command.CustomerName,
-            PhoneNumber = command.PhoneNumber,
+            CustomerName = command.CustomerName.Trim(),
+            PhoneNumber = command.PhoneNumber.Trim(),
             PartySize = command.PartySize,
             ReservedAt = command.ReservedAt
         });
@@ -120,8 +123,8 @@ public sealed class ReservationController : Controller
             return View(command);
         }
 
-        reservation.CustomerName = command.CustomerName;
-        reservation.PhoneNumber = command.PhoneNumber;
+        reservation.CustomerName = command.CustomerName.Trim();
+        reservation.PhoneNumber = command.PhoneNumber.Trim();
         reservation.PartySize = command.PartySize;
         reservation.ReservedAt = command.ReservedAt;
         await _db.SaveChangesAsync();
@@ -157,6 +160,11 @@ public sealed class ReservationController : Controller
         else if (reservedAt > now.AddYears(1))
         {
             ModelState.AddModelError(fieldName, "訂位時間不可超過一年後");
+        }
+        else if (!BusinessHours.IsReservable(reservedAt))
+        {
+            // 可訂時段（v40）：營業到 02:00，最後可訂 01:00
+            ModelState.AddModelError(fieldName, $"訂位時段需在 {BusinessHours.ReservationText} 之間");
         }
     }
 }

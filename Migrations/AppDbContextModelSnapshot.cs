@@ -277,6 +277,9 @@ namespace ManTingEats.Migrations
                         .HasPrecision(10, 2)
                         .HasColumnType("decimal(10,2)");
 
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("int");
+
                     b.Property<bool>("SupportsAddOns")
                         .HasColumnType("tinyint(1)");
 

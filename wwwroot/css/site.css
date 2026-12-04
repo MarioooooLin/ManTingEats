@@ -1041,3 +1041,54 @@ tr.row-link > td {
 .addons-chevron {
   color: var(--brand-primary-darker);
 }
+
+/* 起訖日篩選（v40）：一個欄位顯示「開始 ～ 結束」，寬度足夠顯示兩個日期 */
+.date-range-input {
+  min-width: 16rem;
+  background-color: #fff;
+  cursor: pointer;
+}
+
+/* 菜單拖曳排序（v40）：把手做成 44px 觸控範圍；touch-action: none 讓 iPad 按住把手時拖曳而不是捲動頁面 */
+.drag-handle-cell {
+  width: 1%;
+  padding-top: 0;
+  padding-bottom: 0;
+  vertical-align: middle;
+}
+
+.drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  font-size: 1.4rem;
+  color: #9aa0a6;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.drag-handle:hover {
+  color: #495057;
+}
+
+.sortable-ghost {
+  opacity: 0.4;
+  background-color: #fff3e0;
+}
+
+/* 內用出完單回到點餐頁（v40）：大字顯示單號，店員一眼確認剛出的是哪張單 */
+.printed-banner {
+  font-size: 1.5rem;
+  font-weight: 700;
+  text-align: center;
+  padding: 0.75rem 1rem;
+}
+
+.printed-banner-number {
+  font-size: 2.25rem;
+  margin-right: 0.25rem;
+}

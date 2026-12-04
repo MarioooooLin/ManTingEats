@@ -21,8 +21,9 @@ public sealed class ReportController : Controller
 
     public async Task<IActionResult> Index(DateTime? start, DateTime? end, ItemSort sort = ItemSort.AmountDesc, ItemSort addOnSort = ItemSort.AmountDesc)
     {
-        var startDate = (start ?? TaipeiTime.BusinessToday).Date;
-        var endDate = (end ?? TaipeiTime.BusinessToday).Date;
+        // 拉回合理範圍（v40）：9999-12-31 原本在下方加一天時丟例外
+        var startDate = QueryDates.Clamp(start ?? TaipeiTime.BusinessToday)!.Value;
+        var endDate = QueryDates.Clamp(end ?? TaipeiTime.BusinessToday)!.Value;
         if (endDate < startDate)
         {
             (startDate, endDate) = (endDate, startDate);

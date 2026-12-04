@@ -748,11 +748,35 @@ public sealed class OrderControllerTests : IDisposable
             db.SaveChanges();
         }
         var ids = string.Join(',', _host.LoadOrder(orderId).Items.Select(i => i.Id));
+        var controller = _host.CreateController();
 
-        var result = await _host.CreateController().MarkPrinted(orderId, ids);
+        var result = await controller.MarkPrinted(orderId, ids);
 
         var redirect = Assert.IsType<RedirectToActionResult>(result);
         Assert.Equal("Index", redirect.ActionName);
+        // 列表以大字顯示單號並暫停一鍵開單（v40），不再另外顯示一般成功訊息
+        Assert.Equal(_host.LoadOrder(orderId).DailyNumber, controller.TempData["PrintedOrderNumber"]);
+        Assert.Null(controller.TempData["Success"]);
+    }
+
+    [Fact]
+    public async Task MarkPrinted_TakeoutOrStillPending_DoesNotSetPrintedOrderNumber()
+    {
+        // 只有內用出完單回列表才暫停開單；外帶留在訂單頁結帳、內用還有待出單時都不該影響列表
+        var takeoutId = _host.SeedOrder(OrderStatus.Open, Item());
+        var takeout = _host.CreateController();
+        await takeout.MarkPrinted(takeoutId, string.Join(',', _host.LoadOrder(takeoutId).Items.Select(i => i.Id)));
+        Assert.Null(takeout.TempData["PrintedOrderNumber"]);
+
+        var dineInId = _host.SeedOrder(OrderStatus.Open, Item(), Item());
+        using (var db = _host.CreateDbContext())
+        {
+            db.Orders.Single(o => o.Id == dineInId).Channel = OrderChannel.DineIn;
+            db.SaveChanges();
+        }
+        var partial = _host.CreateController();
+        await partial.MarkPrinted(dineInId, _host.LoadOrder(dineInId).Items.Min(i => i.Id).ToString());
+        Assert.Null(partial.TempData["PrintedOrderNumber"]);
     }
 
     [Fact]

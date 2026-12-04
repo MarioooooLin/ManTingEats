@@ -27,8 +27,18 @@
         fp.calendarContainer.appendChild(footer);
     }
 
+    // 查詢表單（data-auto-submit，v40）：選完日期直接查詢，不必再按「查詢」
+    function autoSubmitForm(input) {
+        return input.form && input.form.hasAttribute('data-auto-submit') ? input.form : null;
+    }
+
     document.querySelectorAll('input[type="date"], input[type="datetime-local"]').forEach(function (input) {
         var withTime = input.type === 'datetime-local';
+        // 可選範圍沿用 min／max 屬性（v40）：超出範圍的日期在日曆上不能點，年份打錯也選不到
+        var minDate = input.getAttribute('min') || null;
+        var maxDate = input.getAttribute('max') || null;
+        var form = autoSubmitForm(input);
+        var initialValue = input.value;
         // 改為文字欄位，避免瀏覽器同時跳出系統日曆；送出的值格式與原本相同，後端不需修改
         input.type = 'text';
         if (withTime) {
@@ -45,9 +55,61 @@
             // 日期時間另以易讀格式顯示（不含 T），實際送出的仍是上面的 dateFormat
             altInput: withTime,
             altFormat: 'Y-m-d H:i',
+            minDate: minDate,
+            maxDate: maxDate,
             onReady: function (selectedDates, dateStr, fp) {
                 if (!input.required && !input.hasAttribute('data-val-required')) {
                     addClearButton(fp);
+                }
+            },
+            onChange: function (selectedDates, dateStr) {
+                if (form && dateStr !== initialValue) {
+                    form.submit();
+                }
+            }
+        });
+    });
+
+    // 起訖日篩選（v40，見 _DateRangeFilter）：同一個日曆先點開始日、再點結束日，點完第二天才查詢，
+    // 避免每改一端就重新載入一次；只點一天就關閉日曆時查那一天。日曆會自動排好先後（後端也會再對調）
+    document.querySelectorAll('input[data-date-range]').forEach(function (input) {
+        var form = input.form;
+        var startInput = form.querySelector('input[name="start"]');
+        var endInput = form.querySelector('input[name="end"]');
+        var initialDates = [startInput.value, endInput.value].filter(Boolean);
+
+        function submitRange(start, end) {
+            startInput.value = start;
+            endInput.value = end;
+            form.submit();
+        }
+
+        flatpickr(input, {
+            locale: Object.assign({}, locale, { rangeSeparator: ' ～ ' }),
+            disableMobile: true,
+            mode: 'range',
+            dateFormat: 'Y-m-d',
+            defaultDate: initialDates,
+            minDate: input.dataset.min || null,
+            maxDate: input.dataset.max || null,
+            onReady: function (selectedDates, dateStr, fp) {
+                // 只填一端（例如「某天以後」）時仍顯示出來，不會像沒有條件
+                if (initialDates.length === 1) {
+                    input.value = (startInput.value || '…') + ' ～ ' + (endInput.value || '…');
+                }
+                addClearButton(fp);
+            },
+            onChange: function (selectedDates, dateStr, fp) {
+                if (selectedDates.length === 2) {
+                    submitRange(fp.formatDate(selectedDates[0], 'Y-m-d'), fp.formatDate(selectedDates[1], 'Y-m-d'));
+                } else if (selectedDates.length === 0 && initialDates.length > 0) {
+                    submitRange('', '');   // 按「清除」：不限日期
+                }
+            },
+            onClose: function (selectedDates, dateStr, fp) {
+                if (selectedDates.length === 1) {
+                    var day = fp.formatDate(selectedDates[0], 'Y-m-d');
+                    submitRange(day, day);
                 }
             }
         });
@@ -55,10 +117,10 @@
 })();
 
 // 整列（或整張卡片）可點（v25、v26）：有 data-href 的元素點任一處即前往該網址，
-// iPad 上不必瞄準小按鈕；點到其中的連結、按鈕或表單元件時交給它們自己處理
+// iPad 上不必瞄準小按鈕；點到其中的連結、按鈕或表單元件時交給它們自己處理；拖曳把手（v40 菜單排序）也不算點列
 document.addEventListener('click', function (event) {
     var target = event.target.closest('[data-href]');
-    if (!target || event.target.closest('a, button, input, select, textarea, label, form')) {
+    if (!target || event.target.closest('a, button, input, select, textarea, label, form, .drag-handle')) {
         return;
     }
     location.href = target.dataset.href;

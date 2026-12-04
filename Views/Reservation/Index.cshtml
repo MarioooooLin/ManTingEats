@@ -10,17 +10,19 @@
 
 <div class="card mb-4">
     <div class="card-body">
-        <form asp-action="Index" method="get" class="row g-2 align-items-end">
+        @* 日期選完即查（v40）；姓名不做邊打邊查（每打一字重新載入，iPad 鍵盤會一直收起），按鍵盤「搜尋」或旁邊的按鈕 *@
+        <form asp-action="Index" method="get" class="row g-2 align-items-end" data-auto-submit>
             <div class="col-auto">
                 <label class="form-label">姓名</label>
-                <input type="text" name="customerName" value="@Model.CustomerName" class="form-control" placeholder="搜尋姓名" />
+                <input type="search" name="customerName" value="@Model.CustomerName" class="form-control" placeholder="搜尋姓名" enterkeyhint="search" />
             </div>
             <div class="col-auto">
                 <label class="form-label">日期</label>
-                <input type="date" name="date" value="@Model.Date?.ToString("yyyy-MM-dd")" class="form-control" />
+                <input type="date" name="date" value="@Model.Date?.ToString("yyyy-MM-dd")" class="form-control"
+                       min="@ManTingEats.Services.QueryDates.MinDate.ToString("yyyy-MM-dd")" max="@ManTingEats.Services.QueryDates.MaxDate.ToString("yyyy-MM-dd")" />
             </div>
             <div class="col-auto">
-                <button type="submit" class="btn btn-outline-primary">查詢</button>
+                <button type="submit" class="btn btn-outline-primary">搜尋姓名</button>
                 <a asp-action="Index" class="btn btn-outline-secondary">清除</a>
             </div>
         </form>

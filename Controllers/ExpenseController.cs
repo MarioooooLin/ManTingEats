@@ -23,6 +23,9 @@ public sealed class ExpenseController : Controller
 
     public async Task<IActionResult> Index(DateTime? start, DateTime? end, ExpenseCategory? category, int page = 1)
     {
+        // 起訖日拉回合理範圍並自動對調、未定義的分類視為未篩選（v40）
+        (start, end) = QueryDates.Normalize(start, end);
+        category = QueryDates.Defined(category);
         var query = _db.Expenses.AsQueryable();
 
         if (start.HasValue)
@@ -87,7 +90,7 @@ public sealed class ExpenseController : Controller
             Date = command.Date,
             Category = command.Category,
             Amount = command.Amount,
-            Note = command.Note
+            Note = TextInput.Clean(command.Note)
         });
         await _db.SaveChangesAsync();
         TempData["Success"] = "已新增支出記錄。";
@@ -125,18 +128,25 @@ public sealed class ExpenseController : Controller
         expense.Date = command.Date;
         expense.Category = command.Category;
         expense.Amount = command.Amount;
-        expense.Note = command.Note;
+        expense.Note = TextInput.Clean(command.Note);
         await _db.SaveChangesAsync();
         TempData["Success"] = "已更新支出記錄。";
         return RedirectToAction(nameof(Index));
     }
 
-    /// <summary>支出僅登記已發生的費用，營業日不可晚於目前營業日（v12，06:00 切換）；補登過去日期不受限。</summary>
+    /// <summary>
+    /// 支出僅登記已發生的費用，營業日不可晚於目前營業日（v12，06:00 切換）；
+    /// 補登過去日期最早到 <see cref="QueryDates.MinDate"/>（v40）：年份打錯（0202、1926）會記到報表找不到的日期。
+    /// </summary>
     private void ValidateExpenseDate(DateTime date, string fieldName)
     {
         if (date.Date > TaipeiTime.BusinessToday)
         {
             ModelState.AddModelError(fieldName, "營業日不可晚於目前營業日");
+        }
+        else if (date.Date < QueryDates.MinDate)
+        {
+            ModelState.AddModelError(fieldName, $"營業日不可早於 {QueryDates.MinDate:yyyy-MM-dd}，請確認年份");
         }
     }
 

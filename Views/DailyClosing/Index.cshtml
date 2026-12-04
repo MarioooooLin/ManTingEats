@@ -28,13 +28,12 @@
 
 <div class="card mb-4">
     <div class="card-body">
-        <form asp-action="Index" method="get" class="row g-2 align-items-end">
+        @* 選完日期即切換（v40），不必再按「切換」；不能選未來的營業日 *@
+        <form asp-action="Index" method="get" class="row g-2 align-items-end" data-auto-submit>
             <div class="col-auto">
                 <label class="form-label">營業日</label>
-                <input type="date" name="date" value="@Model.BusinessDate.ToString("yyyy-MM-dd")" class="form-control" required />
-            </div>
-            <div class="col-auto">
-                <button type="submit" class="btn btn-outline-primary">切換</button>
+                <input type="date" name="date" value="@Model.BusinessDate.ToString("yyyy-MM-dd")" class="form-control" required
+                       min="@ManTingEats.Services.QueryDates.MinDate.ToString("yyyy-MM-dd")" max="@ManTingEats.Services.TaipeiTime.BusinessToday.ToString("yyyy-MM-dd")" />
             </div>
         </form>
         <div class="form-text">營業時間跨夜，06:00 前算前一天的營業日</div>

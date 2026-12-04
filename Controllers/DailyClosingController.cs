@@ -34,7 +34,8 @@ public sealed class DailyClosingController : Controller
 
     public async Task<IActionResult> Index(DateTime? date)
     {
-        var businessDate = (date ?? TaipeiTime.BusinessToday).Date;
+        // 拉回合理範圍（v40），年份打錯時不會查到不存在的營業日
+        var businessDate = QueryDates.Clamp(date ?? TaipeiTime.BusinessToday)!.Value;
         if (businessDate > TaipeiTime.BusinessToday)
         {
             TempData["Error"] = "不能日結未來的營業日。";
@@ -53,6 +54,12 @@ public sealed class DailyClosingController : Controller
         if (businessDate > TaipeiTime.BusinessToday)
         {
             TempData["Error"] = "不能日結未來的營業日。";
+            return RedirectToAction(nameof(Index));
+        }
+        // 營業日為隱藏欄位，正常操作不會超出；被竄改成遠古日期時擋下（v40）
+        if (businessDate < QueryDates.MinDate)
+        {
+            TempData["Error"] = $"營業日不可早於 {QueryDates.MinDate:yyyy-MM-dd}。";
             return RedirectToAction(nameof(Index));
         }
 
@@ -275,7 +282,7 @@ public sealed class DailyClosingController : Controller
         var deliveryMenuItems = await _db.MenuItems
             .Include(m => m.Category)
             .Where(m => m.IsActive || filledIds.Contains(m.Id))
-            .OrderBy(m => m.Category.SortOrder).ThenBy(m => m.CategoryId).ThenBy(m => m.Name)
+            .OrderBy(m => m.Category.SortOrder).ThenBy(m => m.CategoryId).ThenBy(m => m.SortOrder).ThenBy(m => m.Name)
             .ToListAsync();
 
         // 包含前幾天遺留的未結帳單：它們若在當天之後才結帳，營收會算進結帳那天，日結前一併處理才不會漏

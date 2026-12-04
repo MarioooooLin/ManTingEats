@@ -7,6 +7,7 @@
     var monthStart = new DateTime(today.Year, today.Month, 1);
     var lastMonthStart = monthStart.AddMonths(-1);
     var lastMonthEnd = monthStart.AddDays(-1);
+    var dateFilter = new DateRangeFilter("營業日區間", Model.StartDate, Model.EndDate);
 }
 
 <div class="page-header">
@@ -15,18 +16,9 @@
 
 <div class="card mb-4">
     <div class="card-body">
-        <form asp-action="Index" method="get" class="row g-2 align-items-end mb-3">
-            <div class="col-auto">
-                <label class="form-label">開始營業日</label>
-                <input type="date" name="start" value="@Model.StartDate.ToString("yyyy-MM-dd")" class="form-control" />
-            </div>
-            <div class="col-auto">
-                <label class="form-label">結束營業日</label>
-                <input type="date" name="end" value="@Model.EndDate.ToString("yyyy-MM-dd")" class="form-control" />
-            </div>
-            <div class="col-auto">
-                <button type="submit" class="btn btn-outline-primary">查詢</button>
-            </div>
+        @* 自訂區間選完即查（v40）：同一個日曆點起訖，點完自動查詢，不必再按「查詢」 *@
+        <form asp-action="Index" method="get" class="row g-2 align-items-end mb-3" data-auto-submit>
+            <partial name="_DateRangeFilter" model="dateFilter" />
         </form>
         <div class="btn-group flex-wrap gap-2" role="group">
             <a class="btn btn-outline-secondary" asp-action="Index" asp-route-start="@today.ToString("yyyy-MM-dd")" asp-route-end="@today.ToString("yyyy-MM-dd")">今日</a>

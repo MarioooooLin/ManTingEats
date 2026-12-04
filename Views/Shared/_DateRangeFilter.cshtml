@@ -1,0 +1,15 @@
+@model ManTingEats.Models.DateRangeFilter
+@using ManTingEats.Services
+@*
+    起訖日篩選（v40）：原本兩個日期欄位各自選、再按「查詢」；改成同一個日曆先點開始日、再點結束日，點完第二天自動查詢
+    （每改一端就查一次會連續重新載入兩次）。只點一天就關閉日曆時視為查那一天。日曆會自動排好先後，後端也會再對調一次。
+    實際送出的是隱藏的 start／end，邏輯在 site.js（data-date-range）。需放在有 data-auto-submit 的查詢表單內。
+*@
+<div class="col-auto">
+    <label class="form-label">@Model.Label</label>
+    <input type="hidden" name="start" value="@Model.Start?.ToString("yyyy-MM-dd")" />
+    <input type="hidden" name="end" value="@Model.End?.ToString("yyyy-MM-dd")" />
+    <input type="text" class="form-control date-range-input" data-date-range readonly placeholder="點選開始與結束日"
+           data-min="@QueryDates.MinDate.ToString("yyyy-MM-dd")" data-max="@((Model.Max ?? QueryDates.MaxDate).ToString("yyyy-MM-dd"))"
+           aria-label="@Model.Label" />
+</div>

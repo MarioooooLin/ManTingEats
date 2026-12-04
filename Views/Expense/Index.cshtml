@@ -3,6 +3,8 @@
 @using ManTingEats.Models.Extensions
 @{
     ViewData["Title"] = "支出記錄";
+    var dateFilter = new DateRangeFilter("營業日", Model.Start, Model.End);
+    var quickRanges = new DateQuickRanges("Index", new Dictionary<string, string?> { ["category"] = Model.Category?.ToString() }, Model.Start, Model.End);
 }
 
 <div class="page-header d-flex justify-content-between align-items-center">
@@ -10,32 +12,17 @@
     <a asp-action="Create" class="btn btn-primary">+ 新增支出</a>
 </div>
 
+@* 選完即查（v40）：日期在同一個日曆點起訖、點完自動查詢，另有今天／昨天等快捷；分類直接點下方總額卡片的分類按鈕（原本的分類下拉移除） *@
 <div class="card mb-4">
     <div class="card-body">
-        <form asp-action="Index" method="get" class="row g-2 align-items-end">
+        <form asp-action="Index" method="get" class="row g-2 align-items-end" data-auto-submit>
+            <partial name="_DateRangeFilter" model="dateFilter" />
+            <input type="hidden" name="category" value="@Model.Category" />
             <div class="col-auto">
-                <label class="form-label">開始營業日</label>
-                <input type="date" name="start" value="@Model.Start?.ToString("yyyy-MM-dd")" class="form-control" />
-            </div>
-            <div class="col-auto">
-                <label class="form-label">結束營業日</label>
-                <input type="date" name="end" value="@Model.End?.ToString("yyyy-MM-dd")" class="form-control" />
-            </div>
-            <div class="col-auto">
-                <label class="form-label">分類</label>
-                <select name="category" class="form-select">
-                    <option value="">全部</option>
-                    @foreach (var value in Enum.GetValues<ExpenseCategory>())
-                    {
-                        <option value="@value" selected="@(Model.Category == value)">@value.ToDisplayText()</option>
-                    }
-                </select>
-            </div>
-            <div class="col-auto">
-                <button type="submit" class="btn btn-outline-primary">查詢</button>
                 <a asp-action="Index" class="btn btn-outline-secondary">清除</a>
             </div>
         </form>
+        <partial name="_DateQuickRanges" model="quickRanges" />
     </div>
 </div>
 

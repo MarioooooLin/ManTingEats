@@ -17,5 +17,11 @@ public sealed class MenuItem
     /// </summary>
     public int? Code { get; set; }
 
+    /// <summary>
+    /// 分類內的顯示順序（v40）：店長在菜單管理上移／下移，點餐頁、日結外送品項依此排列（常點的放前面）。
+    /// 既有品項皆為 0，同值時依名稱排列，因此加入欄位後的順序與原本（依名稱）相同；第一次移動時整個分類重新編號。
+    /// </summary>
+    public int SortOrder { get; set; }
+
     public ICollection<OrderItem> OrderItems { get; set; } = new List<OrderItem>();
 }

@@ -99,6 +99,9 @@ public sealed class OrderController : Controller
     /// </summary>
     public async Task<IActionResult> Search(DateTime? start, DateTime? end, OrderStatus? status, int page = 1)
     {
+        // 起訖日拉回合理範圍並自動對調、未定義的狀態視為未篩選（v40）；9999-12-31 原本在加一天時丟例外
+        (start, end) = QueryDates.Normalize(start, end);
+        status = QueryDates.Defined(status);
         var isSearch = start.HasValue || end.HasValue || status.HasValue;
         var todayStartUtc = TaipeiTime.BusinessDayStartUtc(TaipeiTime.BusinessToday);
 
@@ -264,7 +267,7 @@ public sealed class OrderController : Controller
         var activeMenuItems = await _db.MenuItems
             .Include(m => m.Category)
             .Where(m => m.IsActive && m.Category.IsActive)
-            .OrderBy(m => m.Category.SortOrder).ThenBy(m => m.CategoryId).ThenBy(m => m.Name)
+            .OrderBy(m => m.Category.SortOrder).ThenBy(m => m.CategoryId).ThenBy(m => m.SortOrder).ThenBy(m => m.Name)
             .ToListAsync();
         var activeAddOns = await _db.AddOns
             .Where(a => a.IsActive)
@@ -389,7 +392,7 @@ public sealed class OrderController : Controller
             MenuItemId = menuItem.Id,
             UnitPrice = menuItem.Price,
             Quantity = command.Quantity,
-            Note = command.Note,
+            Note = TextInput.Clean(command.Note),
             SpiceLevel = menuItem.SupportsSpiceLevel ? (command.SpiceLevel ?? OrderLimits.DefaultSpiceLevel) : null
         };
 
@@ -527,7 +530,10 @@ public sealed class OrderController : Controller
         // 回到列表可直接開下一張單；仍有待出單品項時留在訂單頁，方便重按「確認訂單」
         if (order.Channel == OrderChannel.DineIn && order.Status == OrderStatus.Open && order.Items.All(i => i.IsPrinted))
         {
-            TempData["Success"] = $"#{order.DailyNumber} 已出單。";
+            // 回到列表時以大字顯示單號並暫停一鍵開單 1.5 秒（v40）：從 PassPRNT 切回要等一兩秒，
+            // 店員以為沒反應再點一下，會剛好按到最上方的「內用／外帶」而多開一張單；改用專用標記，不再顯示一般成功訊息
+            TempData.Remove("Success");
+            TempData["PrintedOrderNumber"] = order.DailyNumber;
             return RedirectToAction(nameof(Index));
         }
         return RedirectToAction(nameof(Details), new { id = orderId });

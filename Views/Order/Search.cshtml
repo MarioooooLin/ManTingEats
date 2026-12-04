@@ -5,6 +5,8 @@
     // 預設畫面起訖都帶入今天營業日，只改其中一端即可查區間；查詢時保留使用者的選擇（留空代表該端不限）
     var startValue = Model.IsSearch ? Model.Start : TaipeiTime.BusinessToday;
     var endValue = Model.IsSearch ? Model.End : TaipeiTime.BusinessToday;
+    var dateFilter = new DateRangeFilter("營業日", startValue, endValue, Max: TaipeiTime.BusinessToday);
+    var quickRanges = new DateQuickRanges("Search", new Dictionary<string, string?> { ["status"] = Model.Status?.ToString() }, startValue, endValue);
 }
 
 @* 訂單查詢（v35 從訂單頁拆出）：今天全部訂單與歷史查詢，對帳或查問題時才用；營業中的開單、找單、結帳在訂單頁 *@
@@ -13,32 +15,24 @@
     <a asp-action="Index" class="btn btn-outline-secondary btn-lg">← 回點餐</a>
 </div>
 
+@* 選完即查（v40）：日期在同一個日曆點起訖、點完自動查詢，另有今天／昨天等快捷；狀態改成按鈕一點就篩選，不必再按「查詢」 *@
 <div class="card mb-4">
     <div class="card-body">
-        <form asp-action="Search" method="get" class="row g-2 align-items-end">
+        <form asp-action="Search" method="get" class="row g-2 align-items-end" data-auto-submit>
+            <partial name="_DateRangeFilter" model="dateFilter" />
+            <input type="hidden" name="status" value="@Model.Status" />
             <div class="col-auto">
-                <label class="form-label">開始營業日</label>
-                <input type="date" name="start" value="@startValue?.ToString("yyyy-MM-dd")" class="form-control" />
-            </div>
-            <div class="col-auto">
-                <label class="form-label">結束營業日</label>
-                <input type="date" name="end" value="@endValue?.ToString("yyyy-MM-dd")" class="form-control" />
-            </div>
-            <div class="col-auto">
-                <label class="form-label">狀態</label>
-                <select name="status" class="form-select">
-                    <option value="">全部</option>
-                    @foreach (var value in Enum.GetValues<OrderStatus>())
-                    {
-                        <option value="@value" selected="@(Model.Status == value)">@value.ToDisplayText()</option>
-                    }
-                </select>
-            </div>
-            <div class="col-auto">
-                <button type="submit" class="btn btn-outline-primary">查詢</button>
                 <a asp-action="Search" class="btn btn-outline-secondary">清除</a>
             </div>
         </form>
+        <partial name="_DateQuickRanges" model="quickRanges" />
+        <div class="menu-filter-chips flex-wrap mt-3" aria-label="狀態">
+            @foreach (var (statusValue, label) in new (OrderStatus?, string)[] { (null, "全部") }.Concat(Enum.GetValues<OrderStatus>().Select(v => ((OrderStatus?)v, v.ToDisplayText()))))
+            {
+                <a class="btn menu-filter-chip @(Model.Status == statusValue ? "active" : "")"
+                   asp-action="Search" asp-route-start="@startValue?.ToString("yyyy-MM-dd")" asp-route-end="@endValue?.ToString("yyyy-MM-dd")" asp-route-status="@statusValue">@label</a>
+            }
+        </div>
     </div>
 </div>
 

@@ -26,7 +26,7 @@ public sealed class MenuController : Controller
         var items = await _db.MenuItems
             .Include(m => m.Category)
             .OrderBy(m => m.Category.SortOrder).ThenBy(m => m.CategoryId)
-            .ThenBy(m => m.Name)
+            .ThenBy(m => m.SortOrder).ThenBy(m => m.Name)
             .ToListAsync();
         var addOns = await _db.AddOns
             .OrderBy(a => a.Name)
@@ -72,7 +72,9 @@ public sealed class MenuController : Controller
             IsActive = true,
             SupportsAddOns = command.SupportsAddOns,
             SupportsSpiceLevel = command.SupportsSpiceLevel,
-            Code = command.Code
+            Code = command.Code,
+            // 新品項排在分類最後（v40），店長再依需要上移
+            SortOrder = await NextItemSortOrderAsync(command.CategoryId)
         });
         await _db.SaveChangesAsync();
         TempData["Success"] = "已新增品項。";
@@ -113,6 +115,11 @@ public sealed class MenuController : Controller
         }
 
         item.Name = command.Name;
+        if (item.CategoryId != command.CategoryId)
+        {
+            // 換分類時排到新分類最後（v40），不會插進新分類原有順序的中間
+            item.SortOrder = await NextItemSortOrderAsync(command.CategoryId);
+        }
         item.CategoryId = command.CategoryId;
         item.Price = command.Price;
         item.SupportsAddOns = command.SupportsAddOns;
@@ -121,6 +128,30 @@ public sealed class MenuController : Controller
         await _db.SaveChangesAsync();
         TempData["Success"] = "已更新品項。";
         return RedirectToAction(nameof(Index));
+    }
+
+    private async Task<int> NextItemSortOrderAsync(int categoryId) =>
+        (await _db.MenuItems.Where(m => m.CategoryId == categoryId).MaxAsync(m => (int?)m.SortOrder) ?? -1) + 1;
+
+    /// <summary>
+    /// 品項在分類內拖曳排序（v40）：前端放開後送出該分類「上架中」品項的新順序（ids），只回狀態碼，頁面不重新載入。
+    /// 已下架的品項不在點餐頁、列表上也不能拖，維持原本的位置，重新上架後回到原處；規則見 <see cref="ApplyDraggedOrder"/>。
+    /// </summary>
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ReorderItems(int categoryId, int[] ids)
+    {
+        var items = await _db.MenuItems
+            .Where(m => m.CategoryId == categoryId)
+            .OrderBy(m => m.SortOrder).ThenBy(m => m.Name)
+            .ToListAsync();
+        if (!ApplyDraggedOrder(items, ids, m => m.Id, m => m.IsActive, (m, order) => m.SortOrder = order))
+        {
+            return Conflict();
+        }
+
+        await _db.SaveChangesAsync();
+        return NoContent();
     }
 
     /// <summary>營收報表的品項排行以名稱分組，同名品項會被合併計算，故名稱不可重複（含已下架品項）。</summary>
@@ -372,41 +403,47 @@ public sealed class MenuController : Controller
     }
 
     /// <summary>
-    /// 與上一個／下一個「啟用中」的分類交換位置（direction：-1 上移、1 下移）。
-    /// 順序只影響點餐頁（只顯示啟用分類），因此跳過停用分類；停用分類維持原位，重新啟用後回到原本位置。
-    /// 交換後依新順序全部重新編號，即使舊資料的排序值重複也能正確移動；一次 SaveChanges 寫入，不會只改到一半。
+    /// 分類拖曳排序（v40，原本為上移／下移按鈕）：送出「啟用中」分類的新順序；順序只影響點餐頁（只顯示啟用分類），
+    /// 停用分類維持原位，重新啟用後回到原本位置。規則見 <see cref="ApplyDraggedOrder"/>。
     /// </summary>
     [HttpPost]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> MoveCategory(int id, int direction)
+    public async Task<IActionResult> ReorderCategories(int[] ids)
     {
         var categories = await _db.MenuCategories
             .OrderBy(c => c.SortOrder).ThenBy(c => c.Id)
             .ToListAsync();
-        var index = categories.FindIndex(c => c.Id == id);
-        if (index < 0)
+        if (!ApplyDraggedOrder(categories, ids, c => c.Id, c => c.IsActive, (c, order) => c.SortOrder = order))
         {
-            return NotFound();
+            return Conflict();
         }
 
-        var step = Math.Sign(direction);
-        var target = index + step;
-        while (step != 0 && target >= 0 && target < categories.Count && !categories[target].IsActive)
+        await _db.SaveChangesAsync();
+        return NoContent();
+    }
+
+    /// <summary>
+    /// 拖曳排序的共用規則：<paramref name="ids"/> 必須剛好是目前啟用中的那些，不多不少、不重複；
+    /// 頁面開太久、別台裝置改過上下架時會對不上，回傳 false 讓前端還原並請使用者重新整理，避免依過期畫面亂排。
+    /// 停用者留在原本的位置，啟用者依新順序填回啟用者原本占的位置，再整批重新編號 0..n
+    /// （既有資料排序值重複也能正確排序）；呼叫端一次 SaveChanges 寫入，不會只改到一半。
+    /// </summary>
+    private static bool ApplyDraggedOrder<T>(List<T> ordered, int[] ids, Func<T, int> idOf, Func<T, bool> isActive, Action<T, int> setOrder)
+    {
+        var active = ordered.Where(isActive).ToList();
+        if (ids.Length != active.Count || !ids.ToHashSet().SetEquals(active.Select(idOf)))
         {
-            target += step;
+            return false;
         }
 
-        if (categories[index].IsActive && step != 0 && target >= 0 && target < categories.Count)
+        var byId = active.ToDictionary(idOf);
+        var next = 0;
+        var result = ordered.Select(x => isActive(x) ? byId[ids[next++]] : x).ToList();
+        for (var i = 0; i < result.Count; i++)
         {
-            (categories[index], categories[target]) = (categories[target], categories[index]);
-            for (var i = 0; i < categories.Count; i++)
-            {
-                categories[i].SortOrder = i;
-            }
-            await _db.SaveChangesAsync();
+            setOrder(result[i], i);
         }
-
-        return RedirectToAction(nameof(Index), null, "categories");
+        return true;
     }
 
     /// <summary>分類名稱即點餐頁的分頁標籤，重複會分不出來，故不可重複（含已停用分類）。</summary>
@@ -512,7 +549,7 @@ public sealed class MenuController : Controller
 
     /// <summary>
     /// 與同一適用範圍（同分類，或同為共用）的上一個／下一個選項交換位置（direction：-1 上移、1 下移）。
-    /// 交換後依新順序全部重新編號，即使排序值重複也能正確移動；做法同 MoveCategory。
+    /// 交換後依新順序全部重新編號，即使排序值重複也能正確移動。
     /// </summary>
     [HttpPost]
     [ValidateAntiForgeryToken]

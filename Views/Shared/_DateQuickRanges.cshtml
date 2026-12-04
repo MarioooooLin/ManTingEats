@@ -1,0 +1,28 @@
+@model ManTingEats.Models.DateQuickRanges
+@using ManTingEats.Services
+@{
+    // 以營業日為準（同營收報表）：凌晨按「今天」仍是前一晚開始的營業日；週一為一週的第一天
+    var today = TaipeiTime.BusinessToday;
+    var weekStart = today.AddDays(-(((int)today.DayOfWeek + 6) % 7));
+    var monthStart = new DateTime(today.Year, today.Month, 1);
+    var ranges = new[]
+    {
+        ("今天", today, today),
+        ("昨天", today.AddDays(-1), today.AddDays(-1)),
+        ("本週", weekStart, today),
+        ("本月", monthStart, today),
+        ("上個月", monthStart.AddMonths(-1), monthStart.AddDays(-1))
+    };
+}
+<div class="d-flex flex-wrap gap-2 mt-2" role="group" aria-label="快速選擇日期">
+    @foreach (var (label, start, end) in ranges)
+    {
+        var values = new RouteValueDictionary(Model.RouteValues.Where(v => !string.IsNullOrEmpty(v.Value)).ToDictionary(v => v.Key, v => (object?)v.Value))
+        {
+            ["start"] = start.ToString("yyyy-MM-dd"),
+            ["end"] = end.ToString("yyyy-MM-dd")
+        };
+        var active = Model.Start == start && Model.End == end;
+        <a class="btn @(active ? "btn-primary" : "btn-outline-secondary")" href="@Url.Action(Model.Action, values)">@label</a>
+    }
+</div>

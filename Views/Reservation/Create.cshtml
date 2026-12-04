@@ -30,7 +30,8 @@
                     </div>
                     <div class="mb-3">
                         <label asp-for="ReservedAt" class="form-label"></label>
-                        <input asp-for="ReservedAt" class="form-control" type="datetime-local" />
+                        <input asp-for="ReservedAt" class="form-control" type="datetime-local" min="@ManTingEats.Services.TaipeiTime.Today.ToString("yyyy-MM-dd")" max="@ManTingEats.Services.TaipeiTime.Today.AddYears(1).ToString("yyyy-MM-dd")" />
+                        <div class="form-text">可訂時段 @ManTingEats.Services.BusinessHours.ReservationText</div>
                         <span asp-validation-for="ReservedAt" class="text-danger"></span>
                     </div>
                     <button type="submit" class="btn btn-primary">儲存</button>

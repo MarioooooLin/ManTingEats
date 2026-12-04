@@ -16,13 +16,19 @@
 @{
     // 上架區與收合區共用同一份表格／卡片，欄位與按鈕不會不一致
     // 上架區不顯示狀態欄（v33）：每列都是「上架中」，拿掉讓列表精簡；客製化標籤也改放品名下方
+    // 上架區可在分類內拖曳排序（v40）：順序即點餐頁的排列；已下架的不在點餐頁，不顯示拖曳把手
     async Task ItemTable(List<MenuItem> items, bool showStatus)
     {
+        var showMove = !showStatus;
         <div class="card">
             <div class="table-responsive">
             <table class="table table-hover mb-0">
                 <thead>
                     <tr>
+                        @if (showMove)
+                        {
+                            <th>順序</th>
+                        }
                         <th>分類</th>
                         <th>名稱</th>
                         <th class="text-end">售價</th>
@@ -33,13 +39,18 @@
                         <th class="text-end">操作</th>
                     </tr>
                 </thead>
-                <tbody>
+                @* 拖曳排序（v40）：只能在同一分類內拖（data-sort-group），放開後送出該分類的新順序 *@
+                <tbody data-sort-url="@(showMove ? Url.Action("ReorderItems") : null)" data-sort-group="category">
                     @foreach (var item in items)
                     {
                         @* 整列點擊進入編輯（v26）；品名保留連結給鍵盤與輔助工具，下架按鈕留在列表上方便營業中臨時下架 *@
                         @* data-category／data-name 給上方分類篩選與搜尋使用（v33） *@
-                        <tr class="row-link" data-href="@Url.Action("Edit", new { id = item.Id })"
+                        <tr class="row-link" data-href="@Url.Action("Edit", new { id = item.Id })" id="item-@item.Id" data-id="@item.Id"
                             data-category="@item.CategoryId" data-name="@item.Name" data-code="@item.Code">
+                            @if (showMove)
+                            {
+                                <td class="drag-handle-cell"><span class="drag-handle" title="按住拖曳排序" aria-label="拖曳排序">≡</span></td>
+                            }
                             <td>
                                 @item.Category.Name
                                 @if (!item.Category.IsActive)
@@ -118,7 +129,7 @@
         </div>
     }
 
-    // 排序只對啟用中的分類有意義（點餐頁只顯示啟用分類），停用分類不顯示上移／下移
+    // 排序只對啟用中的分類有意義（點餐頁只顯示啟用分類），停用分類不顯示拖曳把手
     async Task CategoryTable(List<ManTingEats.Models.MenuCategoryRow> rows, bool showMove)
     {
         <div class="card">
@@ -136,21 +147,13 @@
                         <th class="text-end">操作</th>
                     </tr>
                 </thead>
-                <tbody>
-                    @for (var i = 0; i < rows.Count; i++)
+                <tbody data-sort-url="@(showMove ? Url.Action("ReorderCategories") : null)">
+                    @foreach (var row in rows)
                     {
-                        var row = rows[i];
-                        <tr class="row-link" data-href="@Url.Action("EditCategory", new { id = row.Category.Id })">
+                        <tr class="row-link" data-href="@Url.Action("EditCategory", new { id = row.Category.Id })" data-id="@row.Category.Id">
                             @if (showMove)
                             {
-                                <td class="text-nowrap">
-                                    <form asp-action="MoveCategory" asp-route-id="@row.Category.Id" asp-route-direction="-1" method="post" class="d-inline">
-                                        <button type="submit" class="btn btn-sm btn-outline-secondary" aria-label="上移" disabled="@(i == 0)">↑</button>
-                                    </form>
-                                    <form asp-action="MoveCategory" asp-route-id="@row.Category.Id" asp-route-direction="1" method="post" class="d-inline">
-                                        <button type="submit" class="btn btn-sm btn-outline-secondary" aria-label="下移" disabled="@(i == rows.Count - 1)">↓</button>
-                                    </form>
-                                </td>
+                                <td class="drag-handle-cell"><span class="drag-handle" title="按住拖曳排序" aria-label="拖曳排序">≡</span></td>
                             }
                             <td><a asp-action="EditCategory" asp-route-id="@row.Category.Id" class="row-link-title">@row.Category.Name</a></td>
                             <td class="text-end">
@@ -279,9 +282,9 @@
         else
         {
             @* 分類篩選＋搜尋（v33）：品項多時不用一路往下滑；只在前端切換顯示，下架區也一起套用 *@
+            @* v40 拿掉「全部」：改成拖曳排序後一次只編輯一個分類最直覺，預設顯示第一個分類；找不到分類時用搜尋（不分分類） *@
             <div class="menu-item-filter mb-3">
                 <div class="menu-filter-chips" role="group" aria-label="依分類篩選">
-                    <button type="button" class="btn menu-filter-chip active" data-filter-category="">全部 <span class="menu-filter-count">@activeItems.Count</span></button>
                     @foreach (var group in activeItems.GroupBy(i => i.Category))
                     {
                         <button type="button" class="btn menu-filter-chip" data-filter-category="@group.Key.Id">@group.Key.Name <span class="menu-filter-count">@group.Count()</span></button>
@@ -335,7 +338,65 @@
 
 
 @section Scripts {
+    <script src="~/lib/sortablejs/Sortable.min.js"></script>
     <script>
+        // 拖曳排序（v40，取代上移／下移按鈕）：瀏覽器內建拖曳在 iPad Safari 不支援觸控，改用 SortableJS。
+        // 只有按住左側「≡」把手才拖，整列點擊進入編輯與上下捲動照舊；品項只能在同一分類內拖（「全部」篩選時也不會跨分類）。
+        // 放開後送出該分類（或全部啟用分類）的新順序，不重新載入頁面；沒存到就還原原本順序並提示重新整理。
+        (() => {
+            const token = document.querySelector('input[name="__RequestVerificationToken"]')?.value;
+            document.querySelectorAll('tbody[data-sort-url]:not([data-sort-url=""])').forEach(tbody => {
+                const groupKey = tbody.dataset.sortGroup;
+                let before = [];
+                Sortable.create(tbody, {
+                    handle: '.drag-handle',
+                    // 不用瀏覽器內建拖曳，電腦與 iPad 都走同一套指標事件，表格列拖曳的外觀與行為一致
+                    forceFallback: true,
+                    animation: 150,
+                    ghostClass: 'sortable-ghost',
+                    onStart: () => { before = [...tbody.children]; },
+                    onMove: evt => !groupKey || evt.related.dataset[groupKey] === evt.dragged.dataset[groupKey],
+                    onEnd: async evt => {
+                        if (evt.oldIndex === evt.newIndex) {
+                            return;
+                        }
+                        const group = groupKey ? evt.item.dataset[groupKey] : null;
+                        const body = new FormData();
+                        body.append('__RequestVerificationToken', token ?? '');
+                        if (group) {
+                            body.append('categoryId', group);
+                        }
+                        [...tbody.children]
+                            .filter(row => !group || row.dataset[groupKey] === group)
+                            .forEach(row => body.append('ids', row.dataset.id));
+                        let ok = false;
+                        try {
+                            // 只認 204：登入逾時會被導向登入頁（200），不可當成存好了
+                            const response = await fetch(tbody.dataset.sortUrl, { method: 'POST', body, redirect: 'manual' });
+                            ok = response.status === 204;
+                        } catch { }
+                        if (!ok) {
+                            before.forEach(row => tbody.appendChild(row));
+                            showSortError(tbody);
+                        }
+                    }
+                });
+            });
+
+            function showSortError(tbody) {
+                const card = tbody.closest('.card');
+                let message = card.previousElementSibling;
+                if (!message?.classList.contains('sort-error')) {
+                    message = document.createElement('div');
+                    message.className = 'alert alert-danger sort-error';
+                    message.setAttribute('role', 'alert');
+                    message.textContent = '順序沒有儲存，已還原。可能是頁面開太久或別台裝置改過菜單，請重新整理頁面後再拖一次。';
+                    card.before(message);
+                }
+            }
+        })();
+
+        // 網址帶 #addons／#categories／#notes 時直接顯示該分頁：新增／編輯／上下架後導回本頁，不必再手動切換分頁
         // 網址帶 #addons／#categories／#notes 時直接顯示該分頁：新增／編輯／上下架後導回本頁，不必再手動切換分頁
         (() => {
             const syncHeaderButton = tab => document.querySelectorAll('.page-header [data-menu-tab]')
@@ -359,8 +420,9 @@
                 const noMatch = document.getElementById('menuItemNoMatch');
                 let category = '';
                 try { category = sessionStorage.getItem(storageKey) || ''; } catch { }
+                // 沒有記住的分類（或該分類已停用、沒有上架品項）時顯示第一個分類（v40 已無「全部」）
                 if (![...chips].some(c => c.dataset.filterCategory === category)) {
-                    category = '';
+                    category = chips[0]?.dataset.filterCategory ?? '';
                 }
 
                 const apply = () => {
