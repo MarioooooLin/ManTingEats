@@ -294,6 +294,57 @@
     </div>
 }
 
+@* 員工餐成本（v42）：店長在這裡逐筆填，與日結表單分開送出、不寫入日結快照，
+   因此不必先填才能日結，事後打開該日的日結頁就能補填或更正。成本只記錄供參考，不算支出、不影響應有現金 *@
+@if (Model.StaffMeals.Count > 0)
+{
+    <div class="card mt-4 staff-meal-closing @(Model.PendingStaffMealCount > 0 ? "border-warning" : null)">
+        <div class="card-header @(Model.PendingStaffMealCount > 0 ? "bg-warning-subtle" : null) fw-bold">
+            員工餐（@Model.StaffMeals.Count 筆@(Model.PendingStaffMealCount > 0 ? $"，待填成本 {Model.PendingStaffMealCount} 筆" : "，成本已填完")）
+        </div>
+        <form asp-controller="StaffMeal" asp-action="SaveCosts" method="post">
+            <input type="hidden" name="businessDate" value="@Model.BusinessDate.ToString("yyyy-MM-dd")" />
+            <ul class="list-group list-group-flush">
+                @for (var i = 0; i < Model.StaffMeals.Count; i++)
+                {
+                    var meal = Model.StaffMeals[i];
+                    <li class="list-group-item">
+                        <div class="row g-2 align-items-center">
+                            <div class="col-12 col-md">
+                                <span class="text-muted small">@meal.CreatedAt.ToLocalTime().ToString("HH:mm") @meal.CreatedByEmployee?.Username</span>
+                                <div>@ManTingEats.Services.StaffMealNote.Summary(meal.Items)</div>
+                            </div>
+                            <div class="col-auto">
+                                @if (isManager)
+                                {
+                                    <input type="hidden" name="costs[@i].StaffMealId" value="@meal.Id" />
+                                    <div class="input-group">
+                                        <span class="input-group-text">$</span>
+                                        <input type="number" name="costs[@i].Cost" value="@meal.Cost?.ToString("F0")" class="form-control staff-meal-cost"
+                                               min="1" max="10000000" step="1" inputmode="numeric" placeholder="待填" aria-label="員工餐成本" />
+                                    </div>
+                                }
+                                else
+                                {
+                                    @* 成本金額只有店長看得到，員工只看是否已填 *@
+                                    <span class="badge @(meal.Cost is null ? "badge-soft-secondary" : "badge-soft-success")">@(meal.Cost is null ? "待填成本" : "已填成本")</span>
+                                }
+                            </div>
+                        </div>
+                    </li>
+                }
+            </ul>
+            @if (isManager)
+            {
+                <div class="card-body d-flex flex-wrap align-items-center gap-2">
+                    <button type="submit" class="btn btn-primary">儲存員工餐成本</button>
+                    <span class="small text-muted">空白代表先不填；之後打開這天的日結頁就能補填，不必重新日結。成本只記錄供參考，不計入支出與淨利。</span>
+                </div>
+            }
+        </form>
+    </div>
+}
+
 @section Scripts {
     <script>
         // 即時計算應有現金與差額；存檔時伺服器會重新計算，這裡只是方便點收時對照

@@ -326,14 +326,14 @@ public sealed class ReportControllerTests : IDisposable
 
     // ── 員工餐份數（v41） ─────────────────────────────
 
-    private void SeedStaffMeal(int menuItemId, int quantity, int? expenseId = null, DateTime? businessDate = null)
+    private void SeedStaffMeal(int menuItemId, int quantity, decimal? cost = null, DateTime? businessDate = null)
     {
         using var db = _host.CreateDbContext();
         db.StaffMeals.Add(new StaffMeal
         {
             BusinessDate = businessDate ?? TaipeiTime.BusinessToday,
             CreatedByEmployeeId = EmployeeId,
-            ExpenseId = expenseId,
+            Cost = cost,
             Items = [new StaffMealItem { MenuItemId = menuItemId, MenuItemName = "x", Quantity = quantity }]
         });
         db.SaveChanges();
@@ -378,23 +378,25 @@ public sealed class ReportControllerTests : IDisposable
     }
 
     [Fact]
-    public async Task Report_PendingStaffMealCount_CountsUnfilledInRange()
+    public async Task Report_StaffMealCost_RecordedOnly_NotInExpenseOrNetProfit()
     {
-        int expenseId;
+        // v42：食材採購已記過支出，員工餐成本只記錄供參考，再算進支出與淨利會重複扣
         using (var db = _host.CreateDbContext())
         {
-            var expense = new Expense { Date = TaipeiTime.BusinessToday, Category = ExpenseCategory.StaffMeal, Amount = 150m };
-            db.Expenses.Add(expense);
+            db.Expenses.Add(new Expense { Date = TaipeiTime.BusinessToday, Category = ExpenseCategory.Ingredients, Amount = 500m });
             db.SaveChanges();
-            expenseId = expense.Id;
         }
-        SeedStaffMeal(SimpleItemId, 1);                                                    // 今天、待填
-        SeedStaffMeal(SimpleItemId, 1, expenseId);                                         // 今天、已填
-        SeedStaffMeal(SimpleItemId, 1, businessDate: TaipeiTime.BusinessToday.AddDays(-3)); // 不在期間
+        SeedStaffMeal(SimpleItemId, 1);                                                                   // 今天、待填
+        SeedStaffMeal(SimpleItemId, 1, cost: 150m);                                                       // 今天、已填
+        SeedStaffMeal(SimpleItemId, 1, cost: 90m);                                                        // 今天、已填
+        SeedStaffMeal(SimpleItemId, 1, cost: 70m, businessDate: TaipeiTime.BusinessToday.AddDays(-3));   // 不在期間
 
         var report = await LoadReport();
 
+        Assert.Equal(240m, report.StaffMealCostTotal);
         Assert.Equal(1, report.PendingStaffMealCount);
-        Assert.Equal(150m, report.TotalExpense);
+        Assert.Equal(TaipeiTime.BusinessToday, report.FirstPendingStaffMealDate);
+        Assert.Equal(500m, report.TotalExpense);
+        Assert.Equal(-500m, report.NetProfit);
     }
 }

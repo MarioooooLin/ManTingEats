@@ -43,8 +43,12 @@ public sealed class ReportViewModel
     public List<DeliveryRevenue> DeliveryBreakdown { get; init; } = [];
     /// <summary>區間內（不含未來）尚未日結的營業日數；這些天的外送數字還沒填，不在報表內。</summary>
     public int UnclosedDayCount { get; init; }
-    /// <summary>期間內尚未填成本的員工餐筆數（v41）：這些成本還沒算進支出與淨利，需提醒店長。</summary>
+    /// <summary>期間內尚未填成本的員工餐筆數（v41），提醒店長到日結頁補填。</summary>
     public int PendingStaffMealCount { get; init; }
+    /// <summary>期間內最早一天有待填成本的營業日（v42），提醒連到該日日結頁。</summary>
+    public DateTime? FirstPendingStaffMealDate { get; init; }
+    /// <summary>期間內已填的員工餐成本合計（v42）：只記錄供參考，不計入支出與淨利（食材採購已記過支出）。</summary>
+    public decimal StaffMealCostTotal { get; init; }
     public decimal DeliverySales => DeliveryBreakdown.Sum(d => d.Sales);
     public decimal DeliveryPayout => DeliveryBreakdown.Sum(d => d.Payout);
     /// <summary>總營業額 = 店內營收 ＋ 外送營業額（v18）。</summary>

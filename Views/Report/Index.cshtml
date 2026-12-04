@@ -35,10 +35,14 @@
 {
     <div class="alert alert-warning">此區間有 @Model.UnclosedDayCount 個營業日尚未日結，這些天的外送營業額與實收未計入。</div>
 }
-@* 員工餐成本由店長逐筆補填（v41），未填的還沒算進支出與淨利 *@
+@* 員工餐成本（v42）：店長在日結頁填，只記錄供參考、不計入支出與淨利（食材採購已記過支出）；待填的連到最早那天的日結頁 *@
 @if (Model.PendingStaffMealCount > 0)
 {
-    <div class="alert alert-warning">此區間尚有 @Model.PendingStaffMealCount 筆員工餐待填成本，未計入支出與淨利。<a asp-controller="Expense" asp-action="Index" class="alert-link">到支出記錄填成本</a></div>
+    <div class="alert alert-warning">此區間尚有 @Model.PendingStaffMealCount 筆員工餐待填成本。<a asp-controller="DailyClosing" asp-action="Index" asp-route-date="@Model.FirstPendingStaffMealDate?.ToString("yyyy-MM-dd")" class="alert-link">到 @Model.FirstPendingStaffMealDate?.ToString("MM/dd") 的日結填成本</a></div>
+}
+@if (Model.StaffMealCostTotal > 0)
+{
+    <p class="text-muted">員工餐成本 $@Model.StaffMealCostTotal.ToString("F0")（只記錄，不計入支出與淨利）</p>
 }
 
 <div class="row g-3 mb-3">

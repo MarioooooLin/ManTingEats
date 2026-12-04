@@ -99,8 +99,14 @@ public sealed class ReportController : Controller
             .Select(i => new { i.MenuItemId, i.Quantity })
             .ToListAsync();
         var staffMealByItem = staffMealItems.GroupBy(i => i.MenuItemId).ToDictionary(g => g.Key, g => g.Sum(i => i.Quantity));
-        var pendingStaffMealCount = await _db.StaffMeals
-            .CountAsync(m => m.ExpenseId == null && m.BusinessDate >= startDate && m.BusinessDate < endExclusive);
+        // 員工餐成本（v42）只記錄、不算支出與淨利；待填的提醒店長到日結頁補填。筆數少，取回後在記憶體彙總（SQLite 測試不支援 decimal 彙總）
+        var staffMealCosts = await _db.StaffMeals
+            .Where(m => m.BusinessDate >= startDate && m.BusinessDate < endExclusive)
+            .Select(m => new { m.BusinessDate, m.Cost })
+            .ToListAsync();
+        var pendingStaffMealCount = staffMealCosts.Count(m => m.Cost is null);
+        var firstPendingStaffMealDate = staffMealCosts.Where(m => m.Cost is null).Select(m => (DateTime?)m.BusinessDate).Min();
+        var staffMealCostTotal = staffMealCosts.Sum(m => m.Cost ?? 0);
 
         var soldItemIds = soldByItem.Keys.Union(deliveryByItem.Where(d => d.Value > 0).Select(d => d.Key)).Union(staffMealByItem.Keys).ToList();
         var rankedItems = await _db.MenuItems
@@ -142,6 +148,8 @@ public sealed class ReportController : Controller
             DeliveryBreakdown = deliveryBreakdown,
             UnclosedDayCount = unclosedDayCount,
             PendingStaffMealCount = pendingStaffMealCount,
+            FirstPendingStaffMealDate = firstPendingStaffMealDate,
+            StaffMealCostTotal = staffMealCostTotal,
             ChannelBreakdown = channelBreakdown,
             ItemRanking = itemRanking,
             AddOnRanking = addOnRanking,

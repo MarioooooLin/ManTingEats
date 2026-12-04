@@ -10,7 +10,7 @@
 @* 員工餐（v41）：選品方式比照點餐頁（分類、卡片連點加量、編號輸入），但只記品項與份數，不出單、不需辣度加料備註 *@
 <div class="page-header">
     <h1 class="mb-1">員工餐</h1>
-    <p class="text-muted mb-0">只記錄品項與份數，<strong>不會出單</strong>，請口頭告訴廚房。成本由店長之後在支出記錄填入。</p>
+    <p class="text-muted mb-0">只記錄品項與份數，<strong>不會出單</strong>，請口頭告訴廚房。成本由店長在日結時填入。</p>
 </div>
 
 @if (Model.MenuItems.Count == 0)
@@ -119,29 +119,26 @@ else
                         <td>@meal.CreatedByEmployee?.Username</td>
                         <td>@ManTingEats.Services.StaffMealNote.Summary(meal.Items)</td>
                         <td class="text-nowrap">
-                            @if (meal.Expense is null)
+                            @if (meal.Cost is null)
                             {
                                 <span class="badge badge-soft-secondary">待填成本</span>
                             }
                             else if (isManager)
                             {
-                                <span>$@meal.Expense.Amount.ToString("F0")</span>
+                                <span>$@meal.Cost.Value.ToString("F0")</span>
                             }
                             else
                             {
-                                @* 支出金額只有店長看得到（v7），員工只看成本是否已填 *@
+                                @* 成本金額只有店長看得到，員工只看是否已填 *@
                                 <span class="badge badge-soft-success">已填成本</span>
                             }
                         </td>
                         @if (isManager)
                         {
                             <td class="text-end">
-                                @if (meal.Expense is null)
-                                {
-                                    <form asp-action="Delete" asp-route-id="@meal.Id" method="post" class="d-inline" onsubmit="return confirm('確定要刪除這筆員工餐？');">
-                                        <button type="submit" class="btn btn-sm btn-outline-danger">刪除</button>
-                                    </form>
-                                }
+                                <form asp-action="Delete" asp-route-id="@meal.Id" method="post" class="d-inline" onsubmit="return confirm('確定要刪除這筆員工餐？');">
+                                    <button type="submit" class="btn btn-sm btn-outline-danger">刪除</button>
+                                </form>
                             </td>
                         }
                     </tr>

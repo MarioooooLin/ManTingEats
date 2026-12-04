@@ -26,32 +26,17 @@
     </div>
 </div>
 
-@* 員工餐待填成本（v41）：員工點員工餐只記份數，店長在這裡逐筆填成本，填入後自動新增一筆「員工餐」支出；不受上方查詢條件影響 *@
-@if (Model.PendingStaffMeals.Count > 0)
+@* 員工餐待填成本提醒（v42）：成本改在日結頁填（只記錄、不算支出），這裡只列出還沒填的營業日，點日期到該日日結頁補填；不受上方查詢條件影響 *@
+@if (Model.PendingStaffMealDates.Count > 0)
 {
-    <div class="card mb-4 border-warning staff-meal-pending">
-        <div class="card-header bg-warning-subtle fw-bold">員工餐待填成本（@Model.PendingStaffMeals.Count 筆）</div>
-        <ul class="list-group list-group-flush">
-            @foreach (var meal in Model.PendingStaffMeals)
-            {
-                <li class="list-group-item">
-                    <form asp-action="FillStaffMealCost" method="post" class="row g-2 align-items-center">
-                        <input type="hidden" name="staffMealId" value="@meal.Id" />
-                        <div class="col-12 col-md">
-                            <div class="fw-bold">@meal.BusinessDate.ToString("yyyy-MM-dd") <span class="text-muted fw-normal small">@meal.CreatedByEmployee?.Username</span></div>
-                            <div>@ManTingEats.Services.StaffMealNote.Summary(meal.Items)</div>
-                        </div>
-                        <div class="col-auto">
-                            <div class="input-group">
-                                <span class="input-group-text">$</span>
-                                <input type="number" name="amount" class="form-control staff-meal-cost" min="1" max="10000000" step="1" inputmode="numeric" required aria-label="成本金額" />
-                                <button type="submit" class="btn btn-primary">填入</button>
-                            </div>
-                        </div>
-                    </form>
-                </li>
-            }
-        </ul>
+    <div class="alert alert-warning staff-meal-pending">
+        有 @Model.PendingStaffMealDates.Count 天的員工餐待填成本：
+        @for (var d = 0; d < Model.PendingStaffMealDates.Count; d++)
+        {
+            var date = Model.PendingStaffMealDates[d];
+            <a asp-controller="DailyClosing" asp-action="Index" asp-route-date="@date.ToString("yyyy-MM-dd")" class="alert-link">@date.ToString("MM/dd")</a>@(d < Model.PendingStaffMealDates.Count - 1 ? "、" : "")
+        }
+        <div class="small mt-1">員工餐成本只記錄供參考，不計入支出與淨利。</div>
     </div>
 }
 

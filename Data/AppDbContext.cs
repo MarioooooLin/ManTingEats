@@ -135,11 +135,12 @@ public sealed class AppDbContext : DbContext
 
         modelBuilder.Entity<StaffMeal>(entity =>
         {
-            // 員工餐（v41）：支出被刪除時只解除連結（回到待填成本），份數紀錄保留；員工帳號只停用不刪，故 Restrict
-            entity.HasOne(e => e.Expense)
+            // 員工餐（v41）：員工帳號只停用不刪，故 Restrict；成本（v42）只記在員工餐本身，不再連到支出
+            entity.Property(e => e.Cost).HasPrecision(10, 2);
+            entity.HasOne(e => e.CostFilledByEmployee)
                 .WithMany()
-                .HasForeignKey(e => e.ExpenseId)
-                .OnDelete(DeleteBehavior.SetNull);
+                .HasForeignKey(e => e.CostFilledByEmployeeId)
+                .OnDelete(DeleteBehavior.Restrict);
             entity.HasOne(e => e.CreatedByEmployee)
                 .WithMany()
                 .HasForeignKey(e => e.CreatedByEmployeeId)

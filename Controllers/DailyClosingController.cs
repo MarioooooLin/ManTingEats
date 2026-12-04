@@ -291,9 +291,18 @@ public sealed class DailyClosingController : Controller
             .OrderBy(o => o.CreatedAt)
             .ToListAsync();
 
+        // 員工餐（v42）：成本在日結頁補填，和日結表單分開送出
+        var staffMeals = await _db.StaffMeals
+            .Include(m => m.Items)
+            .Include(m => m.CreatedByEmployee)
+            .Where(m => m.BusinessDate == businessDate)
+            .OrderBy(m => m.Id)
+            .ToListAsync();
+
         return new DailyClosingViewModel
         {
             BusinessDate = businessDate,
+            StaffMeals = staffMeals,
             Summary = await BuildSummaryAsync(businessDate, dayStartUtc, dayEndUtc),
             OpenOrders = openOrders,
             LatestClosing = latest,

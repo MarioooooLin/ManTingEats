@@ -11,3 +11,6 @@ public sealed record StaffMealLine(int MenuItemId, int Quantity);
 
 /// <summary>員工餐送出（v41）：只有品項與份數，不出單所以沒有辣度、加料、備註，也不帶價格。</summary>
 public sealed record CreateStaffMealCommand(List<StaffMealLine>? Items);
+
+/// <summary>日結頁的員工餐成本（v42）；Cost 空白代表這次不填，維持原狀。</summary>
+public sealed record StaffMealCostInput(int StaffMealId, decimal? Cost);

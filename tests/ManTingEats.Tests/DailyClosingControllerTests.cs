@@ -433,4 +433,31 @@ public sealed class DailyClosingControllerTests : IDisposable
         Assert.Null(attribute.Roles);
         Assert.Null(typeof(DailyClosingController).GetMethod(nameof(DailyClosingController.Close))!.GetCustomAttribute<AuthorizeAttribute>());
     }
+
+    // ── 員工餐成本在日結填（v42） ─────────────────────────
+
+    [Fact]
+    public async Task Index_ListsThatDaysStaffMeals_AndTheirCostDoesNotAffectCash()
+    {
+        using (var db = _host.CreateDbContext())
+        {
+            StaffMeal Meal(DateTime date, decimal? cost) => new()
+            {
+                BusinessDate = date,
+                CreatedByEmployeeId = EmployeeId,
+                Cost = cost,
+                Items = [new StaffMealItem { MenuItemId = SimpleItemId, MenuItemName = "酸梅湯", Quantity = 1 }]
+            };
+            db.StaffMeals.AddRange(Meal(Today, 150m), Meal(Today, null), Meal(Today.AddDays(-1), null));
+            db.SaveChanges();
+        }
+        SeedExpense(Today, 120m);
+
+        var model = await IndexAsync();
+
+        // 員工餐成本沒有從抽屜付現金，不能算進日結的支出，否則應有現金會變少、出現假的溢收
+        Assert.Equal(120m, model.Summary.ExpenseTotal);
+        Assert.Equal(2, model.StaffMeals.Count);
+        Assert.Equal(1, model.PendingStaffMealCount);
+    }
 }

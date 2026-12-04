@@ -25,8 +25,7 @@
                     <div class="mb-3">
                         <label asp-for="Category" class="form-label"></label>
                         <select asp-for="Category" class="form-select">
-                            @* 員工餐（v41）只在原本就是員工餐時列出：可改金額，不能把其他支出改成員工餐 *@
-                            @foreach (var value in Enum.GetValues<ExpenseCategory>().Where(c => c != ExpenseCategory.StaffMeal || Model.Category == ExpenseCategory.StaffMeal))
+                            @foreach (var value in Enum.GetValues<ExpenseCategory>())
                             {
                                 <option value="@value">@value.ToDisplayText()</option>
                             }

@@ -27,6 +27,11 @@ public sealed class DailyClosingViewModel
     /// <summary>外送品項份數表要列的品項（v35）：上架品項＋表單中已有份數的下架品項，依分類順序。</summary>
     public IReadOnlyList<MenuItem> DeliveryMenuItems { get; init; } = [];
 
+    /// <summary>該營業日的員工餐（v42）：店長在日結頁填成本；成本不是支出、不影響應有現金。</summary>
+    public IReadOnlyList<StaffMeal> StaffMeals { get; init; } = [];
+
+    public int PendingStaffMealCount => StaffMeals.Count(m => m.Cost is null);
+
     public bool IsReclose => LatestClosing is not null;
 }
 

@@ -506,22 +506,29 @@ namespace ManTingEats.Migrations
                     b.Property<DateTime>("BusinessDate")
                         .HasColumnType("datetime(6)");
 
+                    b.Property<decimal?>("Cost")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("decimal(10,2)");
+
+                    b.Property<DateTime?>("CostFilledAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int?>("CostFilledByEmployeeId")
+                        .HasColumnType("int");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime(6)");
 
                     b.Property<int>("CreatedByEmployeeId")
                         .HasColumnType("int");
 
-                    b.Property<int?>("ExpenseId")
-                        .HasColumnType("int");
-
                     b.HasKey("Id");
 
                     b.HasIndex("BusinessDate");
 
-                    b.HasIndex("CreatedByEmployeeId");
+                    b.HasIndex("CostFilledByEmployeeId");
 
-                    b.HasIndex("ExpenseId");
+                    b.HasIndex("CreatedByEmployeeId");
 
                     b.ToTable("StaffMeals");
                 });
@@ -673,20 +680,20 @@ namespace ManTingEats.Migrations
 
             modelBuilder.Entity("ManTingEats.Models.Entities.StaffMeal", b =>
                 {
+                    b.HasOne("ManTingEats.Models.Entities.Employee", "CostFilledByEmployee")
+                        .WithMany()
+                        .HasForeignKey("CostFilledByEmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("ManTingEats.Models.Entities.Employee", "CreatedByEmployee")
                         .WithMany()
                         .HasForeignKey("CreatedByEmployeeId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.HasOne("ManTingEats.Models.Entities.Expense", "Expense")
-                        .WithMany()
-                        .HasForeignKey("ExpenseId")
-                        .OnDelete(DeleteBehavior.SetNull);
+                    b.Navigation("CostFilledByEmployee");
 
                     b.Navigation("CreatedByEmployee");
-
-                    b.Navigation("Expense");
                 });
 
             modelBuilder.Entity("ManTingEats.Models.Entities.StaffMealItem", b =>

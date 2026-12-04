@@ -39,7 +39,6 @@ public sealed class StaffMealController : Controller
         var today = await _db.StaffMeals
             .Include(m => m.Items)
             .Include(m => m.CreatedByEmployee)
-            .Include(m => m.Expense)
             .Where(m => m.BusinessDate == TaipeiTime.BusinessToday)
             .OrderByDescending(m => m.Id)
             .ToListAsync();
@@ -98,29 +97,65 @@ public sealed class StaffMealController : Controller
         return RedirectToAction(nameof(Index));
     }
 
-    /// <summary>
-    /// 送錯時由店長刪除；已填成本的要先刪支出（員工餐會回到待填），避免留下沒有份數依據的支出。
-    /// 以「ExpenseId 仍為空才刪」的條件刪除：另一台同時在填成本時不會刪到已填的（做法同 FillStaffMealCost），品項由資料庫串聯刪除。
-    /// </summary>
+    /// <summary>送錯時由店長刪除；成本只記在員工餐本身（v42），已填成本的也能直接刪，不會留下孤兒資料。</summary>
     [HttpPost]
     [ValidateAntiForgeryToken]
     [Authorize(Roles = AppRoles.Manager)]
     public async Task<IActionResult> Delete(int id)
     {
-        var deleted = await _db.StaffMeals
-            .Where(m => m.Id == id && m.ExpenseId == null)
-            .ExecuteDeleteAsync();
-        if (deleted == 0)
+        var meal = await _db.StaffMeals.FindAsync(id);
+        if (meal is null)
         {
-            if (!await _db.StaffMeals.AnyAsync(m => m.Id == id))
-            {
-                return NotFound();
-            }
-            TempData["Error"] = "已填成本的員工餐請先到支出記錄刪除該筆支出。";
-            return RedirectToAction(nameof(Index));
+            return NotFound();
         }
 
+        _db.StaffMeals.Remove(meal);
+        await _db.SaveChangesAsync();
         TempData["Success"] = "已刪除員工餐。";
         return RedirectToAction(nameof(Index));
     }
+
+    /// <summary>
+    /// 員工餐成本（v42）：店長在該營業日的日結頁整批填寫，與日結表單分開送出，不寫入日結快照，
+    /// 因此日結前、日結後、隔幾天都能補填或更正，不必重新日結。空白代表這次不填；只更新該營業日的員工餐。
+    /// 金額規則同支出（1～10,000,000 的整數），有一筆不符就整批不存，避免只存一半。
+    /// </summary>
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [Authorize(Roles = AppRoles.Manager)]
+    public async Task<IActionResult> SaveCosts(DateTime businessDate, List<StaffMealCostInput>? costs)
+    {
+        var date = businessDate.Date;
+        var filled = (costs ?? []).Where(c => c.Cost is not null).ToList();
+        if (filled.Any(c => c.Cost < 1 || c.Cost > 10_000_000 || c.Cost != decimal.Truncate(c.Cost!.Value)))
+        {
+            TempData["Error"] = "員工餐成本需為 1 到 10,000,000 的整數，這次沒有儲存。";
+            return RedirectToDailyClosing(date);
+        }
+
+        var ids = filled.Select(c => c.StaffMealId).ToList();
+        var meals = await _db.StaffMeals
+            .Where(m => m.BusinessDate == date && ids.Contains(m.Id))
+            .ToDictionaryAsync(m => m.Id);
+        var changed = 0;
+        foreach (var input in filled.Where(c => meals.ContainsKey(c.StaffMealId)))
+        {
+            var meal = meals[input.StaffMealId];
+            if (meal.Cost == input.Cost)
+            {
+                continue;
+            }
+            meal.Cost = input.Cost;
+            meal.CostFilledAt = DateTime.UtcNow;
+            meal.CostFilledByEmployeeId = CurrentEmployeeId;
+            changed++;
+        }
+        await _db.SaveChangesAsync();
+
+        TempData["Success"] = changed > 0 ? $"已儲存 {changed} 筆員工餐成本。" : "員工餐成本沒有變更。";
+        return RedirectToDailyClosing(date);
+    }
+
+    private RedirectToActionResult RedirectToDailyClosing(DateTime date) =>
+        RedirectToAction("Index", "DailyClosing", new { date = date.ToString("yyyy-MM-dd") });
 }

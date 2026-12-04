@@ -24,8 +24,7 @@
                     <div class="mb-3">
                         <label asp-for="Category" class="form-label"></label>
                         <select asp-for="Category" class="form-select">
-                            @* 員工餐支出只由員工餐填成本產生（v41），手動新增不列出 *@
-                            @foreach (var value in Enum.GetValues<ExpenseCategory>().Where(c => c != ExpenseCategory.StaffMeal))
+                            @foreach (var value in Enum.GetValues<ExpenseCategory>())
                             {
                                 <option value="@value">@value.ToDisplayText()</option>
                             }

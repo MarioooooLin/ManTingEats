@@ -22,14 +22,14 @@ public sealed class StaffMealControllerTests : IDisposable
 
     public void Dispose() => _host.Dispose();
 
-    private int SeedMeal(int? expenseId = null, int quantity = 2)
+    private int SeedMeal(decimal? cost = null, int quantity = 2, DateTime? businessDate = null)
     {
         using var db = _host.CreateDbContext();
         var meal = new StaffMeal
         {
-            BusinessDate = TaipeiTime.BusinessToday,
+            BusinessDate = businessDate ?? TaipeiTime.BusinessToday,
             CreatedByEmployeeId = OrderControllerTestHost.EmployeeId,
-            ExpenseId = expenseId,
+            Cost = cost,
             Items = [new StaffMealItem { MenuItemId = OrderControllerTestHost.SimpleItemId, MenuItemName = "酸梅湯", Quantity = quantity }]
         };
         db.StaffMeals.Add(meal);
@@ -70,7 +70,7 @@ public sealed class StaffMealControllerTests : IDisposable
         var meal = db.StaffMeals.Include(m => m.Items).Single();
         Assert.Equal(TaipeiTime.BusinessToday, meal.BusinessDate);
         Assert.Equal(OrderControllerTestHost.EmployeeId, meal.CreatedByEmployeeId);
-        Assert.Null(meal.ExpenseId);
+        Assert.Null(meal.Cost);
         var names = db.MenuItems.ToDictionary(m => m.Id, m => m.Name);
         Assert.Equal(
             [(names[OrderControllerTestHost.SimpleItemId], 2), (names[OrderControllerTestHost.CustomItemId], 1)],
@@ -109,39 +109,85 @@ public sealed class StaffMealControllerTests : IDisposable
     }
 
     [Fact]
-    public async Task Delete_PendingMeal_Removes_LinkedMeal_IsBlocked()
+    public async Task Delete_ManagerCanDeleteEvenWhenCostFilled()
     {
+        // v42 起成本只記在員工餐本身、不產生支出，刪除不會留下孤兒資料
         var pendingId = SeedMeal();
+        var filledId = SeedMeal(cost: 150m);
+
         await CreateController(manager: true).Delete(pendingId);
-        using (var db = _host.CreateDbContext())
-        {
-            Assert.Empty(db.StaffMeals);
-            Assert.Empty(db.StaffMealItems);
-        }
+        await CreateController(manager: true).Delete(filledId);
 
-        int expenseId;
-        using (var db = _host.CreateDbContext())
-        {
-            var expense = new Expense { Date = TaipeiTime.BusinessToday, Category = ExpenseCategory.StaffMeal, Amount = 150m };
-            db.Expenses.Add(expense);
-            db.SaveChanges();
-            expenseId = expense.Id;
-        }
-        var linkedId = SeedMeal(expenseId);
-        var controller = CreateController(manager: true);
-        await controller.Delete(linkedId);
-
-        Assert.NotNull(controller.TempData["Error"]);
-        using var check = _host.CreateDbContext();
-        Assert.Single(check.StaffMeals);
+        using var db = _host.CreateDbContext();
+        Assert.Empty(db.StaffMeals);
+        Assert.Empty(db.StaffMealItems);
     }
 
     [Fact]
-    public void Permissions_AnyoneCanOrder_OnlyManagerCanDelete()
+    public void Permissions_AnyoneCanOrder_OnlyManagerCanDeleteAndSaveCosts()
     {
         Assert.Null(typeof(StaffMealController).GetCustomAttribute<AuthorizeAttribute>()!.Roles);
-        var delete = typeof(StaffMealController).GetMethod(nameof(StaffMealController.Delete))!;
-        Assert.Equal(AppRoles.Manager, delete.GetCustomAttribute<AuthorizeAttribute>()!.Roles);
+        foreach (var action in new[] { nameof(StaffMealController.Delete), nameof(StaffMealController.SaveCosts) })
+        {
+            var method = typeof(StaffMealController).GetMethod(action)!;
+            Assert.Equal(AppRoles.Manager, method.GetCustomAttribute<AuthorizeAttribute>()!.Roles);
+        }
+    }
+
+    // ── 日結時填成本（v42） ─────────────────────────────
+
+    private static List<StaffMealCostInput> Costs(params (int Id, decimal? Cost)[] costs) =>
+        costs.Select(c => new StaffMealCostInput(c.Id, c.Cost)).ToList();
+
+    [Fact]
+    public async Task SaveCosts_SavesFilledOnes_BlankStaysPending_AndRecordsWho()
+    {
+        var firstId = SeedMeal();
+        var secondId = SeedMeal();
+
+        var result = await CreateController(manager: true).SaveCosts(TaipeiTime.BusinessToday, Costs((firstId, 150m), (secondId, null)));
+
+        // 回到該營業日的日結頁，不必重新日結
+        var redirect = Assert.IsType<RedirectToActionResult>(result);
+        Assert.Equal(("Index", "DailyClosing"), (redirect.ActionName, redirect.ControllerName));
+        Assert.Equal(TaipeiTime.BusinessToday.ToString("yyyy-MM-dd"), redirect.RouteValues!["date"]);
+        using var db = _host.CreateDbContext();
+        var first = db.StaffMeals.Single(m => m.Id == firstId);
+        Assert.Equal(150m, first.Cost);
+        Assert.Equal(OrderControllerTestHost.EmployeeId, first.CostFilledByEmployeeId);
+        Assert.NotNull(first.CostFilledAt);
+        Assert.Null(db.StaffMeals.Single(m => m.Id == secondId).Cost);
+    }
+
+    [Fact]
+    public async Task SaveCosts_CanCorrectFilledCost_AndOnlyTouchesThatBusinessDate()
+    {
+        var todayId = SeedMeal(cost: 100m);
+        var yesterdayId = SeedMeal(businessDate: TaipeiTime.BusinessToday.AddDays(-1));
+
+        // 送來其他營業日的員工餐（竄改或頁面過期）一律不動
+        await CreateController(manager: true).SaveCosts(TaipeiTime.BusinessToday, Costs((todayId, 120m), (yesterdayId, 80m)));
+
+        using var db = _host.CreateDbContext();
+        Assert.Equal(120m, db.StaffMeals.Single(m => m.Id == todayId).Cost);
+        Assert.Null(db.StaffMeals.Single(m => m.Id == yesterdayId).Cost);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(10.5)]
+    [InlineData(10000001)]
+    public async Task SaveCosts_InvalidAmount_RejectsWholeBatch(decimal invalid)
+    {
+        var firstId = SeedMeal();
+        var secondId = SeedMeal();
+        var controller = CreateController(manager: true);
+
+        await controller.SaveCosts(TaipeiTime.BusinessToday, Costs((firstId, 150m), (secondId, invalid)));
+
+        Assert.NotNull(controller.TempData["Error"]);
+        using var db = _host.CreateDbContext();
+        Assert.All(db.StaffMeals, m => Assert.Null(m.Cost));
     }
 
     [Fact]
@@ -163,32 +209,5 @@ public sealed class StaffMealControllerTests : IDisposable
 
         Assert.DoesNotContain(model.MenuItems, m => m.Id == OrderControllerTestHost.InactiveItemId);
         Assert.Single(model.Today);
-    }
-
-    // ── 資料表 ─────────────────────────────────────────
-
-    [Fact]
-    public void DeletingLinkedExpense_ReturnsStaffMealToPending()
-    {
-        int expenseId;
-        using (var db = _host.CreateDbContext())
-        {
-            var expense = new Expense { Date = TaipeiTime.BusinessToday, Category = ExpenseCategory.StaffMeal, Amount = 150m };
-            db.Expenses.Add(expense);
-            db.SaveChanges();
-            expenseId = expense.Id;
-        }
-        SeedMeal(expenseId);
-
-        using (var db = _host.CreateDbContext())
-        {
-            db.Expenses.Remove(db.Expenses.Single());
-            db.SaveChanges();
-        }
-
-        // 刪掉支出只代表成本要重填，員工吃掉的份數仍要留著（報表叫貨用）
-        using var check = _host.CreateDbContext();
-        Assert.Null(check.StaffMeals.Single().ExpenseId);
-        Assert.Equal(1, check.StaffMealItems.Count());
     }
 }

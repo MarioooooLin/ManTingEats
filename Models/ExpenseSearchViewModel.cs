@@ -14,8 +14,8 @@ public sealed class ExpenseSearchViewModel
     /// <summary>日期區間內各分類小計（v35），不受分類篩選影響；沒有支出的分類不列出</summary>
     public IReadOnlyList<ExpenseCategoryTotal> CategoryTotals { get; init; } = [];
 
-    /// <summary>尚未填成本的員工餐（v41），不受查詢條件影響：忘記填的舊紀錄也要看得到</summary>
-    public IReadOnlyList<StaffMeal> PendingStaffMeals { get; init; } = [];
+    /// <summary>有員工餐待填成本的營業日（v42），不受查詢條件影響：忘記填的舊日子也要提醒，點日期到該日日結頁補填</summary>
+    public IReadOnlyList<DateTime> PendingStaffMealDates { get; init; } = [];
 }
 
 public sealed record ExpenseCategoryTotal(ExpenseCategory Category, decimal Amount);
