@@ -77,6 +77,77 @@ public sealed class OrderControllerTests : IDisposable
         Assert.Equal(2, db.Orders.Count(o => o.TableNumber == "A1"));
     }
 
+    // ── 切換內用／外帶（v43） ──────────────────────────────────
+
+    [Fact]
+    public async Task ChangeChannel_OpenOrder_SwitchesChannelAndKeepsItems()
+    {
+        // 已出單、待出單的品項都保留，不補印：只改通路
+        var orderId = _host.SeedOrder(OrderStatus.Open, Item(isPrinted: true), Item());
+
+        var result = await _host.CreateController().ChangeChannel(orderId, OrderChannel.DineIn);
+
+        Assert.IsType<NoContentResult>(result);
+        var order = _host.LoadOrder(orderId);
+        Assert.Equal(OrderChannel.DineIn, order.Channel);
+        Assert.Equal(2, order.Items.Count);
+        Assert.Equal(1, order.Items.Count(i => i.IsPrinted));
+    }
+
+    [Fact]
+    public async Task ChangeChannel_ToTakeout_ClearsTableNumber()
+    {
+        // 外帶不記桌號，與開單時的規則一致
+        await _host.CreateController().Create(new CreateOrderCommand(OrderChannel.DineIn, "A1"));
+        int orderId;
+        using (var db = _host.CreateDbContext())
+        {
+            orderId = db.Orders.Single().Id;
+        }
+
+        var result = await _host.CreateController().ChangeChannel(orderId, OrderChannel.Takeout);
+
+        Assert.IsType<NoContentResult>(result);
+        var order = _host.LoadOrder(orderId);
+        Assert.Equal(OrderChannel.Takeout, order.Channel);
+        Assert.Null(order.TableNumber);
+    }
+
+    [Fact]
+    public async Task ChangeChannel_SameChannel_IsNoOp()
+    {
+        // 送出的是目標通路：兩台裝置同時按「改內用」結果一致，不會互相抵銷
+        var orderId = _host.SeedOrder(OrderStatus.Open, Item());
+
+        var result = await _host.CreateController().ChangeChannel(orderId, OrderChannel.Takeout);
+
+        Assert.IsType<NoContentResult>(result);
+        Assert.Equal(OrderChannel.Takeout, _host.LoadOrder(orderId).Channel);
+    }
+
+    [Theory]
+    [InlineData(OrderStatus.Completed)]
+    [InlineData(OrderStatus.Voided)]
+    public async Task ChangeChannel_NotOpen_ReturnsConflictAndKeepsChannel(OrderStatus status)
+    {
+        // 只限未結帳（2026-12-06 使用者決定）：結帳後營收已依通路入帳
+        var orderId = _host.SeedOrder(status, Item(isPrinted: true));
+
+        var result = await _host.CreateController().ChangeChannel(orderId, OrderChannel.DineIn);
+
+        Assert.IsType<ConflictObjectResult>(result);
+        Assert.Equal(OrderChannel.Takeout, _host.LoadOrder(orderId).Channel);
+    }
+
+    [Fact]
+    public async Task ChangeChannel_InvalidChannelOrMissingOrder_Rejected()
+    {
+        var orderId = _host.SeedOrder(OrderStatus.Open, Item());
+
+        Assert.IsType<BadRequestObjectResult>(await _host.CreateController().ChangeChannel(orderId, (OrderChannel)99));
+        Assert.IsType<NotFoundResult>(await _host.CreateController().ChangeChannel(999, OrderChannel.DineIn));
+    }
+
     // ── 訂單列表與查詢（v11） ──────────────────────────────────
 
     private static DateTime TodayStartUtc => TaipeiTime.BusinessDayStartUtc(TaipeiTime.BusinessToday);

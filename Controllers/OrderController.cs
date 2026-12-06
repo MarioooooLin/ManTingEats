@@ -539,6 +539,49 @@ public sealed class OrderController : Controller
         return RedirectToAction(nameof(Details), new { id = orderId });
     }
 
+    /// <summary>
+    /// 切換內用／外帶（v43）：開錯按鈕或客人改變主意時，未結帳的單直接改，不必取消或作廢重開。
+    /// 由訂單頁在背景送出（不重新載入），畫面上尚未送出的「本次點餐」清單才不會被清掉；
+    /// 因此成功回 204、失敗回狀態碼與訊息，由前端顯示。已出單的不補印（2026-12-06 使用者決定）。
+    /// 送出的是「要改成哪一種」而非「切換」：兩台裝置同時按時結果一致，不會互相抵銷。
+    /// </summary>
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ChangeChannel(int orderId, OrderChannel channel)
+    {
+        if (!Enum.IsDefined(channel))
+        {
+            return BadRequest("請選擇內用或外帶。");
+        }
+
+        var order = await _db.Orders.SingleOrDefaultAsync(o => o.Id == orderId);
+        if (order is null)
+        {
+            return NotFound();
+        }
+
+        // 結帳後營收已依通路入帳、作廢單不再異動，只限未結帳的單（2026-12-06 使用者決定）
+        if (order.Status != OrderStatus.Open)
+        {
+            return Conflict("這張單已結帳或作廢，不能再改內用／外帶。請重新整理頁面。");
+        }
+
+        if (order.Channel != channel)
+        {
+            _logger.LogInformation("員工 {EmployeeId} 將訂單 {OrderId}（單號 #{DailyNumber}）由 {From} 改為 {To}",
+                CurrentEmployeeId, order.Id, order.DailyNumber, order.Channel, channel);
+            order.Channel = channel;
+            // 外帶不記桌號，與開單時的規則一致（Create）；外帶改內用則維持空白，店內為叫號制不必補填
+            if (channel == OrderChannel.Takeout)
+            {
+                order.TableNumber = null;
+            }
+            await _db.SaveChangesAsync();
+        }
+
+        return NoContent();
+    }
+
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> CancelPendingItems(int orderId)

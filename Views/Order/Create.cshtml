@@ -1,13 +1,12 @@
 @model ManTingEats.Models.Commands.CreateOrderCommand
-@using Microsoft.AspNetCore.Mvc.Rendering
 @{
-    ViewData["Title"] = "新增訂單";
-    var channelOptions = Enum.GetValues<OrderChannel>()
-        .Select(c => new SelectListItem(c.ToDisplayText(), c.ToString()));
+    ViewData["Title"] = "指定桌號開單";
 }
 
+@* 指定桌號開單（v43 簡化）：要記桌號的一定是內用，拿掉通路下拉選單、桌號改必填；
+   流程只剩「輸入桌號 → 開單」。不記桌號的單用點餐頁的一鍵開單（v19） *@
 <div class="page-header">
-    <h1>新增訂單</h1>
+    <h1>指定桌號開單（內用）</h1>
 </div>
 
 <div class="row">
@@ -16,6 +15,7 @@
             <div class="card-body">
                 <form asp-action="Create" method="post">
                     <div asp-validation-summary="ModelOnly" class="text-danger"></div>
+                    <input type="hidden" name="Channel" value="@OrderChannel.DineIn" />
                     @if (ViewBag.DuplicateTableOrder is ManTingEats.Models.Entities.Order duplicateOrder)
                     {
                         <div class="alert alert-warning">
@@ -29,18 +29,15 @@
                         </div>
                     }
                     <div class="mb-3">
-                        <label asp-for="Channel" class="form-label"></label>
-                        <select asp-for="Channel" asp-items="channelOptions" class="form-select form-select-lg"></select>
-                        <span asp-validation-for="Channel" class="text-danger"></span>
-                    </div>
-                    <div class="mb-3">
-                        @* 桌號改為選填（v19）：有填才會提醒同桌未結帳；外帶不記桌號 *@
-                        <label asp-for="TableNumber" class="form-label">桌號（選填）</label>
-                        @* maxlength 讓輸入框直接打不進第 5 個字；後端 CreateOrderCommand 仍會再檢查 *@
-                        <input asp-for="TableNumber" class="form-control form-control-lg" maxlength="@ManTingEats.Models.Commands.OrderLimits.MaxTableNumberLength" />
+                        @* 這頁就是為了記桌號才進來，空白送出等於一鍵開內用單，因此只在這頁必填（後端仍允許空白，供一鍵開單使用）；
+                           進頁面游標直接停在桌號欄，少點一下 *@
+                        <label asp-for="TableNumber" class="form-label">桌號</label>
+                        @* maxlength 讓輸入框直接打不進超過上限的字；後端 CreateOrderCommand 仍會再檢查 *@
+                        <input asp-for="TableNumber" class="form-control form-control-lg" required data-val-required="請輸入桌號" autofocus
+                               maxlength="@ManTingEats.Models.Commands.OrderLimits.MaxTableNumberLength" />
                         <span asp-validation-for="TableNumber" class="text-danger"></span>
                     </div>
-                    <button type="submit" class="btn btn-primary btn-lg px-4">建立</button>
+                    <button type="submit" class="btn btn-primary btn-lg px-4">開單</button>
                     <a asp-action="Index" class="btn btn-outline-secondary btn-lg">取消</a>
                 </form>
             </div>

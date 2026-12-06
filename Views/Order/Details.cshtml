@@ -17,10 +17,20 @@
 <div class="page-header order-header d-flex flex-wrap justify-content-between align-items-center gap-2">
     <div class="d-flex flex-wrap align-items-center gap-2">
         <h1 class="mb-0">訂單 #@order.DailyNumber</h1>
-        <span class="badge @channelBadgeClass fs-6">@order.Channel.ToDisplayText()</span>
+        <span class="badge @channelBadgeClass fs-6" id="channelBadge">@order.Channel.ToDisplayText()</span>
+        @if (order.Status == OrderStatus.Open)
+        {
+            @* 切換內用／外帶（v43）：只限未結帳；用一般按鈕在背景送出、不用表單，
+               畫面上尚未送出的「本次點餐」清單才不會因重新載入而消失，也不會觸發「離開頁面」提醒。
+               按錯再按一次即可改回，因此不另跳確認視窗，少一步 *@
+            var otherChannel = order.Channel == OrderChannel.DineIn ? OrderChannel.Takeout : OrderChannel.DineIn;
+            <button type="button" class="btn btn-outline-secondary channel-switch" id="btnChangeChannel"
+                    data-url="@Url.Action("ChangeChannel", new { orderId = order.Id })"
+                    data-target="@otherChannel">改@(otherChannel.ToDisplayText())</button>
+        }
         @if (order.TableNumber is not null)
         {
-            <span class="fs-5 fw-bold">桌號 @order.TableNumber</span>
+            <span class="fs-5 fw-bold" id="tableNumberLabel">桌號 @order.TableNumber</span>
         }
         @if (order.Status == OrderStatus.Open)
         {
@@ -29,6 +39,7 @@
     </div>
     <span class="badge @badgeClass fs-6">@order.Status.ToDisplayText()</span>
 </div>
+<div class="alert alert-danger d-none" id="channelError" role="alert"></div>
 @if (order.Status == OrderStatus.Open)
 {
     @await Html.PartialAsync("_PageHelp", new[]
@@ -37,6 +48,7 @@
         "可選辣度、加料的品項會跳出設定面板，選好後按<strong>加入清單</strong>。",
         "清單確認好後按<strong>送出並出單</strong>，廚房單會自動印出。用手機點的單不會出單，要到 iPad 按<strong>確認訂單</strong>。",
         "內用出完單會回到點餐頁，等客人吃完再來結帳；外帶出完單會直接跳出結帳視窗。",
+        "開錯內用／外帶，或客人改變主意：按單號旁的<strong>改外帶</strong>／<strong>改內用</strong>，按錯再按一次就改回來。已出的單不會重印；本次點餐清單不會被清掉。",
         "結帳：按<strong>結帳</strong>，收剛好就按<strong>收剛好，直接結帳</strong>；要找零就輸入收款金額，要打折、抹零就按<strong>給折扣</strong>。"
     })
 }
@@ -558,6 +570,57 @@
 
 @section Scripts {
     <script>
+        // 切換內用／外帶（v43）：背景送出，成功後原地更新標籤與按鈕，不重新載入頁面（保留本次點餐清單）
+        (function () {
+            var button = document.getElementById('btnChangeChannel');
+            if (!button) {
+                return;
+            }
+            var badge = document.getElementById('channelBadge');
+            var errorBox = document.getElementById('channelError');
+            var labels = { DineIn: '內用', Takeout: '外帶' };
+            var badgeClasses = { DineIn: 'badge-soft-primary', Takeout: 'badge-soft-info' };
+
+            function showError(message) {
+                errorBox.textContent = message;
+                errorBox.classList.remove('d-none');
+            }
+
+            button.addEventListener('click', async function () {
+                var target = button.dataset.target;
+                var token = document.querySelector('input[name="__RequestVerificationToken"]');
+                var body = new FormData();
+                body.append('__RequestVerificationToken', token ? token.value : '');
+                body.append('channel', target);
+                button.disabled = true;
+                errorBox.classList.add('d-none');
+                try {
+                    // 只認 204：登入逾時會被導向登入頁，不可當成改好了（同菜單拖曳排序 v40 的做法）
+                    var response = await fetch(button.dataset.url, { method: 'POST', body: body, redirect: 'manual' });
+                    if (response.status === 204) {
+                        var previous = target === 'DineIn' ? 'Takeout' : 'DineIn';
+                        badge.textContent = labels[target];
+                        badge.classList.replace(badgeClasses[previous], badgeClasses[target]);
+                        button.dataset.target = previous;
+                        button.textContent = '改' + labels[previous];
+                        // 外帶不記桌號：伺服器已清空，畫面同步拿掉
+                        var tableLabel = document.getElementById('tableNumberLabel');
+                        if (target === 'Takeout' && tableLabel) {
+                            tableLabel.remove();
+                        }
+                    } else if (response.status === 409) {
+                        showError(await response.text());
+                    } else {
+                        showError('沒有改成功，可能是頁面開太久或已登出。請重新整理頁面後再按一次。');
+                    }
+                } catch (e) {
+                    showError('網路連線失敗，沒有改成功，請再按一次。');
+                } finally {
+                    button.disabled = false;
+                }
+            });
+        })();
+
         // 結帳收款（v6）＋折扣（v8）：即時計算折扣後應收與找零；條件不符時停用送出按鈕（後端 Checkout 也會再檢查）
         (function () {
             var form = document.getElementById('checkoutForm');

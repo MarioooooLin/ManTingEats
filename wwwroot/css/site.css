@@ -492,6 +492,12 @@ body {
   margin-bottom: .75rem;
 }
 
+/* 切換內用／外帶（v43）：放在通路標籤旁，觸控目標至少 44px；不常用，維持次要按鈕外觀，不搶點餐按鈕的注意力 */
+.order-header .channel-switch {
+  min-height: 44px;
+  font-weight: 600;
+}
+
 .order-category-pills {
   gap: .5rem;
 }
