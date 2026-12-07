@@ -304,6 +304,9 @@ namespace ManTingEats.Migrations
 
                     MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<DateTime>("BusinessDate")
+                        .HasColumnType("date");
+
                     b.Property<int>("Channel")
                         .HasColumnType("int");
 
@@ -344,6 +347,10 @@ namespace ManTingEats.Migrations
                         .HasPrecision(10, 2)
                         .HasColumnType("decimal(10,2)");
 
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
+
                     b.Property<string>("VoidReason")
                         .HasMaxLength(200)
                         .HasColumnType("varchar(200)");
@@ -358,6 +365,9 @@ namespace ManTingEats.Migrations
                     b.HasIndex("DiscountedByEmployeeId");
 
                     b.HasIndex("VoidedByEmployeeId");
+
+                    b.HasIndex("BusinessDate", "DailyNumber")
+                        .IsUnique();
 
                     b.ToTable("Orders");
                 });

@@ -88,7 +88,7 @@ else
             var hasPending = Model.PendingPrintCounts.TryGetValue(order.Id, out var openPendingCount);
             @* 整列可點進訂單（stretched-link）；右側「結帳」按鈕疊在上層，內用吃完結帳少點一次（v35） *@
             <div class="list-group-item list-group-item-action open-order-item d-flex align-items-center gap-3 py-3 position-relative">
-                <a asp-action="Details" asp-route-id="@order.Id" class="stretched-link fs-2 fw-bold text-reset text-decoration-none" style="min-width: 3.5em;">#@order.DailyNumber</a>
+                <a asp-action="Details" asp-route-id="@order.Id" class="stretched-link fs-2 fw-bold text-reset text-decoration-none" style="min-width: 3.5em;">@OrderNumberText.Format(order, TaipeiTime.BusinessToday)</a>
                 <span class="flex-grow-1">
                     <span class="badge @channelBadgeClass fs-6">@order.Channel.ToDisplayText()</span>
                     @if (!string.IsNullOrEmpty(order.TableNumber))

@@ -1,7 +1,8 @@
 @model ManTingEats.Models.OrderDetailsViewModel
 @{
     var order = Model.Order;
-    ViewData["Title"] = $"訂單 #{order.DailyNumber}";
+    var orderNumberText = ManTingEats.Services.OrderNumberText.Format(order, ManTingEats.Services.TaipeiTime.BusinessToday);   // 非今天營業日的單加註日期（v43.3）
+    ViewData["Title"] = $"訂單 {orderNumberText}";
     ViewData["ContainerClass"] = "container-fluid px-3 px-lg-4";
     var badgeClass = order.Status switch
     {
@@ -16,7 +17,7 @@
 @* 通路、桌號併入標題列（v20）：點餐時省下訂單資訊卡的高度，iPad 橫放時菜單與右側面板才能一次看完 *@
 <div class="page-header order-header d-flex flex-wrap justify-content-between align-items-center gap-2">
     <div class="d-flex flex-wrap align-items-center gap-2">
-        <h1 class="mb-0">訂單 #@order.DailyNumber</h1>
+        <h1 class="mb-0">訂單 @orderNumberText</h1>
         <span class="badge @channelBadgeClass fs-6" id="channelBadge">@order.Channel.ToDisplayText()</span>
         @if (order.Status == OrderStatus.Open)
         {
@@ -401,7 +402,7 @@
         <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h5 class="modal-title" id="checkoutModalTitle">結帳 — 訂單 #@order.DailyNumber</h5>
+                    <h5 class="modal-title" id="checkoutModalTitle">結帳 — 訂單 @orderNumberText</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="關閉"></button>
                 </div>
                 @* 單一表單：「收剛好」與「確認結帳」都送出同一份資料，折扣欄位（v8）才能一併帶到後端；表單包住內容與底部按鈕列 *@

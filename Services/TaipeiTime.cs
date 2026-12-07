@@ -27,6 +27,9 @@ public static class TaipeiTime
     /// <summary>台灣時間所屬的營業日：切換時間之前算前一天。獨立成純函式，方便測試邊界。</summary>
     public static DateTime BusinessDateOf(DateTime taipeiTime) => (taipeiTime - BusinessDayCutoff).Date;
 
+    /// <summary>UTC 時間點所屬的營業日（v43.3）：資料庫存的開單時間是 UTC，填訂單營業日欄位時用。</summary>
+    public static DateTime BusinessDateOfUtc(DateTime utc) => BusinessDateOf(TimeZoneInfo.ConvertTimeFromUtc(utc, TimeZone));
+
     /// <summary>營業日的開始時間點（當天切換時間，台灣時區）換算成 UTC。</summary>
     public static DateTime BusinessDayStartUtc(DateTime businessDate) =>
         StartOfDayUtc(businessDate).Add(BusinessDayCutoff);

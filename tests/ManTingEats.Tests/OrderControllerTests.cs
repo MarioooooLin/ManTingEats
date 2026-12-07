@@ -153,16 +153,8 @@ public sealed class OrderControllerTests : IDisposable
     private static DateTime TodayStartUtc => TaipeiTime.BusinessDayStartUtc(TaipeiTime.BusinessToday);
 
     /// <summary>建立指定時間與單號的訂單；SeedOrder 一律用現在時間，測試營業日邊界需自行指定。</summary>
-    private int SeedOrderAt(DateTime createdAtUtc, int dailyNumber, OrderStatus status = OrderStatus.Completed)
-    {
-        var id = _host.SeedOrder(status);
-        using var db = _host.CreateDbContext();
-        var order = db.Orders.Single(o => o.Id == id);
-        order.CreatedAt = createdAtUtc;
-        order.DailyNumber = dailyNumber;
-        db.SaveChanges();
-        return id;
-    }
+    private int SeedOrderAt(DateTime createdAtUtc, int dailyNumber, OrderStatus status = OrderStatus.Completed) =>
+        _host.SeedOrder(createdAtUtc, dailyNumber, status);
 
     private async Task<OrderIndexViewModel> IndexAsync() =>
         Assert.IsType<OrderIndexViewModel>(Assert.IsType<ViewResult>(
@@ -228,21 +220,35 @@ public sealed class OrderControllerTests : IDisposable
     public async Task Find_PrefersTodayThenOldOpenOrder()
     {
         // 單號每天重來（v35）；2026-12-07 改為今天優先：今天已結帳的 #3 優先於前一營業日未結帳的 #3；
-        // 今天沒有 #6 時才找前幾天遺留的未結帳 #6；今天同號有兩張時未結帳的優先
+        // 今天沒有 #6 時才找前幾天遺留的未結帳 #6（v43.3 起同營業日單號唯一，不再有「今天兩張同號」的情況）
         SeedOrderAt(TodayStartUtc.AddHours(-3), 3, OrderStatus.Open);
         var today3 = SeedOrderAt(TodayStartUtc.AddMinutes(5), 3, OrderStatus.Completed);
         var today4 = SeedOrderAt(TodayStartUtc.AddMinutes(6), 4, OrderStatus.Completed);
         SeedOrderAt(TodayStartUtc.AddDays(-2), 5, OrderStatus.Completed);   // 以前已結帳的不找
         var oldOpen6 = SeedOrderAt(TodayStartUtc.AddHours(-2), 6, OrderStatus.Open);
-        var todayOpen7 = SeedOrderAt(TodayStartUtc.AddMinutes(7), 7, OrderStatus.Open);
-        SeedOrderAt(TodayStartUtc.AddMinutes(8), 7, OrderStatus.Completed);
 
         Assert.Equal(today3, Assert.IsType<RedirectToActionResult>(await _host.CreateController().Find(3)).RouteValues!["id"]);
         Assert.Equal(today4, Assert.IsType<RedirectToActionResult>(await _host.CreateController().Find(4)).RouteValues!["id"]);
         Assert.Equal(oldOpen6, Assert.IsType<RedirectToActionResult>(await _host.CreateController().Find(6)).RouteValues!["id"]);
-        Assert.Equal(todayOpen7, Assert.IsType<RedirectToActionResult>(await _host.CreateController().Find(7)).RouteValues!["id"]);
         var notFound = Assert.IsType<RedirectToActionResult>(await _host.CreateController().Find(5));
         Assert.Equal(nameof(ManTingEats.Controllers.OrderController.Index), notFound.ActionName);
+    }
+
+    [Fact]
+    public async Task Find_OldOpenOrder_ShowsDateWarning()
+    {
+        // 今天沒有該單號、導向前幾天遺留的未結帳單時提示日期（v43.3）；找到今天的單則不提示
+        SeedOrderAt(TodayStartUtc.AddHours(-2), 6, OrderStatus.Open);
+        SeedOrderAt(TodayStartUtc.AddMinutes(5), 3, OrderStatus.Open);
+
+        var oldController = _host.CreateController();
+        Assert.IsType<RedirectToActionResult>(await oldController.Find(6));
+        var businessDate = TaipeiTime.BusinessToday.AddDays(-1);
+        Assert.Equal($"這是 {businessDate:MM/dd} 的單，今天沒有 #6。", oldController.TempData["Warning"]);
+
+        var todayController = _host.CreateController();
+        Assert.IsType<RedirectToActionResult>(await todayController.Find(3));
+        Assert.Null(todayController.TempData["Warning"]);
     }
 
     [Fact]

@@ -71,6 +71,8 @@ cd /opt/mantingeats && docker compose -f docker-compose.prod.yml ps && ls -lht b
    cd /opt/mantingeats && sh scripts/backup-db.sh
    ```
 
+   **v43.3 部署前**：先在正式資料庫跑 `scripts/check-duplicate-daily-numbers.sql`。若有結果列，Migration 會自動把每組中 Id 較大的訂單改號（改成該營業日最大單號之後的新號碼，Id 最小的一張保留原號）；請把查詢輸出存下來作為改號紀錄，然後照常部署。
+
 3. 拉取新版並重建（約中斷 10～60 秒；資料存在 Docker volume，不受影響；資料庫 Migration 啟動時自動套用）：
 
    ```sh
@@ -80,6 +82,16 @@ cd /opt/mantingeats && docker compose -f docker-compose.prod.yml ps && ls -lht b
    `build --pull`：建置網站映像前重新下載基底映像（`aspnet:10.0`、`sdk:10.0`）的最新修補版；只用 `up -d --build` 會沿用主機上已下載的舊基底映像，拿不到安全修補。資料庫與 Caddy 映像不在此更新，避免一起變動。
 
 4. 確認：`docker compose -f docker-compose.prod.yml ps` 三個服務都是 `Up`，再用瀏覽器登入看看。
+
+   **v43.3 部署後**：抽查營業日回填是否正確：
+
+   ```sql
+   SELECT BusinessDate, MIN(CreatedAt), MAX(CreatedAt), COUNT(*) FROM Orders GROUP BY BusinessDate ORDER BY BusinessDate DESC LIMIT 7;
+   ```
+
+   每個營業日的 CreatedAt（UTC）範圍應落在「前一天 22:00 到當天 21:59」（即台北時間 06:00～隔天 05:59），超出範圍表示回填有誤。
+
+   **v43.3 Migration 中途失敗**：MySQL 的 DDL 會自動提交，Migration 的 Up 不是原子操作；若中途失敗，容器重啟會一直卡在「Duplicate column」。處理：還原部署前的備份；或手動執行 `ALTER TABLE Orders DROP COLUMN BusinessDate, DROP COLUMN Version;`（若唯一索引已建立，先 `DROP INDEX` 該索引），再重啟網站。
 
 ---
 

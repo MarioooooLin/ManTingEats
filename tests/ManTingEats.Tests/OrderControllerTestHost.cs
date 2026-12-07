@@ -3,6 +3,7 @@ using ManTingEats.Controllers;
 using ManTingEats.Data;
 using ManTingEats.Models.Entities;
 using ManTingEats.Models.Enums;
+using ManTingEats.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Routing;
@@ -10,6 +11,7 @@ using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace ManTingEats.Tests;
@@ -50,18 +52,19 @@ public sealed class OrderControllerTestHost : IDisposable
         db.SaveChanges();
     }
 
-    public AppDbContext CreateDbContext() =>
-        new(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(_connection).Options);
+    /// <summary>可掛 interceptor（v43.3）：模擬另一個請求在本次存檔前插隊修改同一張單。</summary>
+    public AppDbContext CreateDbContext(params IInterceptor[] interceptors) =>
+        new(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(_connection).AddInterceptors(interceptors).Options);
 
     /// <summary>模擬一次獨立的 HTTP 請求：每次都用新的 DbContext，避免前一個動作追蹤中的實體影響結果。</summary>
-    public OrderController CreateController()
+    public OrderController CreateController(params IInterceptor[] interceptors)
     {
         var httpContext = new DefaultHttpContext
         {
             User = new ClaimsPrincipal(new ClaimsIdentity(
                 [new Claim(ClaimTypes.NameIdentifier, EmployeeId.ToString())], "Test"))
         };
-        return new OrderController(CreateDbContext(), NullLogger<OrderController>.Instance)
+        return new OrderController(CreateDbContext(interceptors),NullLogger<OrderController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
             TempData = new TempDataDictionary(httpContext, new NullTempDataProvider()),
@@ -69,15 +72,26 @@ public sealed class OrderControllerTestHost : IDisposable
         };
     }
 
-    /// <summary>直接在資料庫建立一張訂單，讓測試聚焦在要驗證的動作上。</summary>
-    public int SeedOrder(OrderStatus status = OrderStatus.Open, params OrderItem[] items)
+    /// <summary>直接在資料庫建立一張現在開的訂單，讓測試聚焦在要驗證的動作上；單號取同營業日下一號（v43.3 起同營業日單號不可重複）。</summary>
+    public int SeedOrder(OrderStatus status = OrderStatus.Open, params OrderItem[] items) =>
+        SeedOrderCore(DateTime.UtcNow, null, status, items);
+
+    /// <summary>建立指定開單時間與單號的訂單（v43.3）：營業日依開單時間換算，與正式開單一致。</summary>
+    public int SeedOrder(DateTime createdAtUtc, int dailyNumber, OrderStatus status, params OrderItem[] items) =>
+        SeedOrderCore(createdAtUtc, dailyNumber, status, items);
+
+    private int SeedOrderCore(DateTime createdAtUtc, int? dailyNumber, OrderStatus status, OrderItem[] items)
     {
         using var db = CreateDbContext();
+        var businessDate = TaipeiTime.BusinessDateOfUtc(createdAtUtc);
         var order = new Order
         {
             Channel = OrderChannel.Takeout,
             Status = status,
-            DailyNumber = 1,
+            CreatedAt = createdAtUtc,
+            BusinessDate = businessDate,
+            DailyNumber = dailyNumber
+                ?? (db.Orders.Where(o => o.BusinessDate == businessDate).Max(o => (int?)o.DailyNumber) ?? 0) + 1,
             CreatedByEmployeeId = EmployeeId
         };
         foreach (var item in items)

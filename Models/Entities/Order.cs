@@ -10,6 +10,12 @@ public sealed class Order
     /// <summary>當日流水號（以 Asia/Taipei 時區為每日邊界），僅供人員溝通顯示用，非資料庫主鍵。</summary>
     public int DailyNumber { get; set; }
 
+    /// <summary>
+    /// 開單所屬的營業日（v43.3，06:00 切換，只有日期）。與 DailyNumber 組成唯一索引：
+    /// 兩台同時開單算出同一個單號時由資料庫擋下重取，而不是靠開單時間範圍查最大號（查詢與寫入之間會有空檔）。
+    /// </summary>
+    public DateTime BusinessDate { get; set; }
+
     /// <summary>內用必填，外帶留空；用於加點時辨識訂單對象，非正式座位管理。</summary>
     public string? TableNumber { get; set; }
 
@@ -37,6 +43,13 @@ public sealed class Order
     public string? VoidReason { get; set; }
     public int? VoidedByEmployeeId { get; set; }
     public Employee? VoidedByEmployee { get; set; }
+
+    /// <summary>
+    /// 並行控制版本號（v43.3）：訂單或其品項、加料每次存檔 +1（統一在 AppDbContext.SaveChanges 處理）。
+    /// 兩台裝置讀到同一版本時，先存的成功、後存的被擋下，避免結帳與加點等動作互相覆蓋。
+    /// 用整數而非 MySQL 自動版本，是因為 SQLite 測試無法模擬資料庫自動產生的版本。
+    /// </summary>
+    public int Version { get; set; }
 
     public ICollection<OrderItem> Items { get; set; } = new List<OrderItem>();
 }

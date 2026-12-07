@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using ManTingEats.Data;
 using ManTingEats.Models;
@@ -64,20 +65,27 @@ public sealed class OrderController : Controller
             return RedirectToAction(nameof(Index));
         }
 
-        var todayStartUtc = TaipeiTime.BusinessDayStartUtc(TaipeiTime.BusinessToday);
+        var today = TaipeiTime.BusinessToday;
         var orderId = await _db.Orders
-                .Where(o => o.DailyNumber == number && o.CreatedAt >= todayStartUtc)
+                .Where(o => o.DailyNumber == number && o.BusinessDate == today)
                 .OrderByDescending(o => o.Status == OrderStatus.Open)
                 .ThenByDescending(o => o.CreatedAt)
-                .Select(o => (int?)o.Id)
-                .FirstOrDefaultAsync()
-            ?? await _db.Orders
-                .Where(o => o.DailyNumber == number && o.Status == OrderStatus.Open)
-                .OrderByDescending(o => o.CreatedAt)
                 .Select(o => (int?)o.Id)
                 .FirstOrDefaultAsync();
         if (orderId is null)
         {
+            // 今天沒有這個單號，改找前幾天遺留的未結帳單，並註明日期（v43.3），避免把舊單誤當今天的單
+            var old = await _db.Orders
+                .Where(o => o.DailyNumber == number && o.Status == OrderStatus.Open)
+                .OrderByDescending(o => o.CreatedAt)
+                .Select(o => new { o.Id, o.BusinessDate })
+                .FirstOrDefaultAsync();
+            if (old is not null)
+            {
+                TempData["Warning"] = $"這是 {old.BusinessDate.ToString("MM/dd", CultureInfo.InvariantCulture)} 的單，今天沒有 #{number}。";
+                return RedirectToAction(nameof(Details), new { id = old.Id });
+            }
+
             TempData["Error"] = $"找不到 #{number}：沒有這個單號的未結帳訂單，今天也沒有這張單。";
             return RedirectToAction(nameof(Index));
         }
@@ -221,28 +229,45 @@ public sealed class OrderController : Controller
             }
         }
 
-        var order = new Order
+        // 取號與存檔之間，另一台裝置可能搶先拿走同一個單號；資料庫的 (營業日, 單號) 唯一限制會擋下，
+        // 這裡重取單號重試，最多 3 次（v43.3）
+        const int maxAttempts = 3;
+        for (var attempt = 1; attempt <= maxAttempts; attempt++)
         {
-            Channel = command.Channel,
-            TableNumber = command.Channel == OrderChannel.DineIn ? tableNumber : null,
-            Status = OrderStatus.Open,
-            TotalAmount = 0,
-            DailyNumber = await GetNextDailyNumberAsync(),
-            CreatedByEmployeeId = CurrentEmployeeId
-        };
-        _db.Orders.Add(order);
-        await _db.SaveChangesAsync();
-        return RedirectToAction(nameof(Details), new { id = order.Id });
+            var order = new Order
+            {
+                Channel = command.Channel,
+                TableNumber = command.Channel == OrderChannel.DineIn ? tableNumber : null,
+                Status = OrderStatus.Open,
+                TotalAmount = 0,
+                BusinessDate = TaipeiTime.BusinessToday,
+                DailyNumber = await GetNextDailyNumberAsync(),
+                CreatedByEmployeeId = CurrentEmployeeId
+            };
+            _db.Orders.Add(order);
+            try
+            {
+                await _db.SaveChangesAsync();
+                return RedirectToAction(nameof(Details), new { id = order.Id });
+            }
+            catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException)
+            {
+                // 失敗的訂單要從 context 移除，否則下一輪存檔會再送出舊單號
+                _db.Entry(order).State = EntityState.Detached;
+                _logger.LogWarning(ex, "開單單號 #{DailyNumber} 已被其他裝置使用，第 {Attempt}/{Max} 次嘗試失敗",
+                    order.DailyNumber, attempt, maxAttempts);
+            }
+        }
+
+        TempData["Error"] = "開單失敗，請再按一次。";
+        return RedirectToAction(nameof(Index));
     }
 
-    /// <summary>以台灣時區的營業日（06:00 切換，v9）判斷邊界，計算本營業日下一個流水號；跨午夜營業時單號不會歸零。</summary>
+    /// <summary>以營業日（06:00 切換，v9）計算本營業日下一個流水號；跨午夜營業時單號不會歸零。</summary>
     private async Task<int> GetNextDailyNumberAsync()
     {
-        var dayStartUtc = TaipeiTime.BusinessDayStartUtc(TaipeiTime.BusinessToday);
-        var dayEndUtc = dayStartUtc.AddDays(1);
-
         var maxDailyNumber = await _db.Orders
-            .Where(o => o.CreatedAt >= dayStartUtc && o.CreatedAt < dayEndUtc)
+            .Where(o => o.BusinessDate == TaipeiTime.BusinessToday)
             .Select(o => (int?)o.DailyNumber)
             .MaxAsync();
 
@@ -304,6 +329,56 @@ public sealed class OrderController : Controller
         order.Items.Sum(i => i.Subtotal);
 
     /// <summary>
+    /// 讀取到存檔之間訂單被其他裝置改過（版本號不符，v43.3）：不照舊資料存檔，請店員重新整理後再操作。
+    /// 結帳、作廢這類會影響金額或整張單的動作不能自動重做，否則可能照舊金額收錢或把新品項一起作廢。
+    /// </summary>
+    private IActionResult ConcurrencyConflict(int orderId)
+    {
+        TempData["Error"] = ConcurrencyConflictMessage;
+        return RedirectToAction(nameof(Details), new { id = orderId });
+    }
+
+    private const string ConcurrencyConflictMessage = "訂單剛被其他裝置修改，請重新整理後再操作。";
+
+    /// <summary>並行衝突屬預期中的正常情況（兩台裝置同時操作），記 Information 供事後查詢，不是錯誤。</summary>
+    private void LogConcurrencyConflict(int orderId, string action) =>
+        _logger.LogInformation("訂單 {OrderId} 執行 {Action} 時已被其他裝置修改，本次未存檔", orderId, action);
+
+    /// <summary>
+    /// 加點、標記已出單用（v43.3，使用者核准）：這兩個動作不依賴畫面上的舊金額，衝突時清掉追蹤中的實體、
+    /// 重新讀取並重跑檢查與變更再存一次；第二次仍衝突才請店員重新整理。
+    /// loadAndApply 回傳非 null 表示檢查未過（直接回傳該結果、不存檔）；本方法回傳 null 表示已存檔成功。
+    /// </summary>
+    private async Task<IActionResult?> SaveWithOneRetryAsync(int orderId, string action, Func<Task<IActionResult?>> loadAndApply)
+    {
+        const int maxAttempts = 2;
+        for (var attempt = 1; ; attempt++)
+        {
+            var stop = await loadAndApply();
+            if (stop is not null)
+            {
+                return stop;
+            }
+
+            try
+            {
+                await _db.SaveChangesAsync();
+                return null;
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                LogConcurrencyConflict(orderId, $"{action}（第 {attempt}/{maxAttempts} 次）");
+                if (attempt >= maxAttempts)
+                {
+                    return ConcurrencyConflict(orderId);
+                }
+                // 清掉舊版本的訂單與這次新建的品項，重新讀取時才會拿到資料庫的最新內容，也不會把品項重複加入
+                _db.ChangeTracker.Clear();
+            }
+        }
+    }
+
+    /// <summary>
     /// 整批點餐（v14）：畫面上的「本次點餐」清單一次送出。任一品項不合法即整批退回，
     /// 全部建好後才一次 SaveChanges，因此不會只寫入一半。
     /// </summary>
@@ -311,65 +386,17 @@ public sealed class OrderController : Controller
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> AddItems(int orderId, AddOrderItemsCommand command)
     {
-        var order = await _db.Orders
-            .Include(o => o.Items)
-                .ThenInclude(i => i.AddOns)
-            .SingleOrDefaultAsync(o => o.Id == orderId);
-        if (order is null)
+        List<OrderItem> newItems = [];
+        var stop = await SaveWithOneRetryAsync(orderId, nameof(AddItems), async () =>
         {
-            return NotFound();
+            (var result, newItems) = await ApplyAddItemsAsync(orderId, command);
+            return result;
+        });
+        if (stop is not null)
+        {
+            return stop;
         }
 
-        if (!ModelState.IsValid)
-        {
-            TempData["Error"] = string.Join("；", ModelState.Values.SelectMany(v => v.Errors).Select(e => e.ErrorMessage).Distinct());
-            return RedirectToAction(nameof(Details), new { id = orderId });
-        }
-
-        if (order.Status != OrderStatus.Open)
-        {
-            TempData["Error"] = "訂單已鎖定，無法加點。";
-            return RedirectToAction(nameof(Details), new { id = orderId });
-        }
-
-        if (command.Items is not { Count: > 0 })
-        {
-            TempData["Error"] = "請先選擇品項。";
-            return RedirectToAction(nameof(Details), new { id = orderId });
-        }
-
-        // 畫面也會擋，但清單在瀏覽器中可能已過時（例如另一台裝置剛加點），後端以資料庫為準再檢查一次
-        var pendingCount = order.Items.Count(i => !i.IsPrinted);
-        if (pendingCount + command.Items.Count > OrderLimits.MaxPendingItems)
-        {
-            // 上限仍以品項列數計：出單長度看的是行數（滷肉飯 x5 只佔一行），與份數無關
-            TempData["Error"] = $"待出單最多 {OrderLimits.MaxPendingItems} 種品項（目前 {pendingCount} 種，本次 {command.Items.Count} 種），請分批送出；若有待出單品項，請先在 iPad 出單。";
-            return RedirectToAction(nameof(Details), new { id = orderId });
-        }
-
-        var newItems = new List<OrderItem>();
-        foreach (var itemCommand in command.Items)
-        {
-            var (newItem, error) = await BuildOrderItemAsync(itemCommand);
-            if (newItem is null)
-            {
-                TempData["Error"] = error;
-                return RedirectToAction(nameof(Details), new { id = orderId });
-            }
-            newItems.Add(newItem);
-        }
-
-        newItems.ForEach(order.Items.Add);
-        // 每次加點都重新加總，確保金額與品項清單一致（含加料）
-        order.TotalAmount = ComputeTotal(order);
-        // 單行份數與價格的上限加總後仍可能超出資料庫 decimal(10,2)，存檔會失敗成錯誤頁；
-        // 以結帳收款上限為準，超過的單本來就收不了錢，先在這裡擋下並說明
-        if (order.TotalAmount > OrderLimits.MaxOrderTotal)
-        {
-            TempData["Error"] = $"訂單總額不可超過 ${OrderLimits.MaxOrderTotal:N0}，請檢查份數或品項售價。";
-            return RedirectToAction(nameof(Details), new { id = orderId });
-        }
-        await _db.SaveChangesAsync();
         var summary = $"已送出 {newItems.Sum(i => i.Quantity)} 份";
         if (IsPhoneRequest)
         {
@@ -384,6 +411,74 @@ public sealed class OrderController : Controller
         }
 
         return RedirectToAction(nameof(Details), new { id = orderId });
+    }
+
+    /// <summary>
+    /// 加點的「讀取＋檢查＋變更」（v43.3 抽出）：並行衝突重試時會再呼叫一次，以最新的訂單重新檢查上限。
+    /// 回傳 Stop 非 null 表示檢查未過、不可存檔。
+    /// </summary>
+    private async Task<(IActionResult? Stop, List<OrderItem> NewItems)> ApplyAddItemsAsync(int orderId, AddOrderItemsCommand command)
+    {
+        var order = await _db.Orders
+            .Include(o => o.Items)
+                .ThenInclude(i => i.AddOns)
+            .SingleOrDefaultAsync(o => o.Id == orderId);
+        if (order is null)
+        {
+            return (NotFound(), []);
+        }
+
+        if (!ModelState.IsValid)
+        {
+            TempData["Error"] = string.Join("；", ModelState.Values.SelectMany(v => v.Errors).Select(e => e.ErrorMessage).Distinct());
+            return (RedirectToAction(nameof(Details), new { id = orderId }), []);
+        }
+
+        if (order.Status != OrderStatus.Open)
+        {
+            TempData["Error"] = "訂單已鎖定，無法加點。";
+            return (RedirectToAction(nameof(Details), new { id = orderId }), []);
+        }
+
+        if (command.Items is not { Count: > 0 })
+        {
+            TempData["Error"] = "請先選擇品項。";
+            return (RedirectToAction(nameof(Details), new { id = orderId }), []);
+        }
+
+        // 畫面也會擋，但清單在瀏覽器中可能已過時（例如另一台裝置剛加點），後端以資料庫為準再檢查一次
+        var pendingCount = order.Items.Count(i => !i.IsPrinted);
+        if (pendingCount + command.Items.Count > OrderLimits.MaxPendingItems)
+        {
+            // 上限仍以品項列數計：出單長度看的是行數（滷肉飯 x5 只佔一行），與份數無關
+            TempData["Error"] = $"待出單最多 {OrderLimits.MaxPendingItems} 種品項（目前 {pendingCount} 種，本次 {command.Items.Count} 種），請分批送出；若有待出單品項，請先在 iPad 出單。";
+            return (RedirectToAction(nameof(Details), new { id = orderId }), []);
+        }
+
+        var newItems = new List<OrderItem>();
+        foreach (var itemCommand in command.Items)
+        {
+            var (newItem, error) = await BuildOrderItemAsync(itemCommand);
+            if (newItem is null)
+            {
+                TempData["Error"] = error;
+                return (RedirectToAction(nameof(Details), new { id = orderId }), []);
+            }
+            newItems.Add(newItem);
+        }
+
+        newItems.ForEach(order.Items.Add);
+        // 每次加點都重新加總，確保金額與品項清單一致（含加料）
+        order.TotalAmount = ComputeTotal(order);
+        // 單行份數與價格的上限加總後仍可能超出資料庫 decimal(10,2)，存檔會失敗成錯誤頁；
+        // 以結帳收款上限為準，超過的單本來就收不了錢，先在這裡擋下並說明
+        if (order.TotalAmount > OrderLimits.MaxOrderTotal)
+        {
+            TempData["Error"] = $"訂單總額不可超過 ${OrderLimits.MaxOrderTotal:N0}，請檢查份數或品項售價。";
+            return (RedirectToAction(nameof(Details), new { id = orderId }), []);
+        }
+
+        return (null, newItems);
     }
 
     /// <summary>依點餐內容建立一筆品項（含加料），只建物件不存檔；品項下架或加料停用時回傳錯誤訊息。</summary>
@@ -515,17 +610,23 @@ public sealed class OrderController : Controller
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> MarkPrinted(int orderId, string? items)
     {
-        var order = await _db.Orders
-            .Include(o => o.Items)
-            .SingleOrDefaultAsync(o => o.Id == orderId);
-        if (order is null)
+        // 紙本已印出，出單狀態一定要寫回；衝突時自動重讀重寫一次（v43.3）
+        Order order = null!; // 存檔成功時必定已由下方讀到並指定
+        var stop = await SaveWithOneRetryAsync(orderId, nameof(MarkPrinted), async () =>
         {
-            return NotFound();
+            var loaded = await ApplyMarkPrintedAsync(orderId, items);
+            if (loaded is null)
+            {
+                return NotFound();
+            }
+            order = loaded;
+            return null;
+        });
+        if (stop is not null)
+        {
+            return stop;
         }
 
-        // 不檢查訂單狀態：紙本已實際印出，出單狀態應如實反映
-        OrderTicket.MarkPrinted(order, OrderTicket.ParseItemIds(items));
-        await _db.SaveChangesAsync();
         TempData["Success"] = "已出單。";
 
         // 外帶點完即結帳（v16）：出完單、已無待出單品項時，回到訂單頁自動打開結帳視窗；
@@ -546,6 +647,25 @@ public sealed class OrderController : Controller
             return RedirectToAction(nameof(Index));
         }
         return RedirectToAction(nameof(Details), new { id = orderId });
+    }
+
+    /// <summary>
+    /// 標記已出單的「讀取＋變更」（v43.3 抽出）：並行衝突重試時會再呼叫一次，以最新的訂單重新標記。
+    /// 找不到訂單時回傳 null。
+    /// </summary>
+    private async Task<Order?> ApplyMarkPrintedAsync(int orderId, string? items)
+    {
+        var order = await _db.Orders
+            .Include(o => o.Items)
+            .SingleOrDefaultAsync(o => o.Id == orderId);
+        if (order is null)
+        {
+            return null;
+        }
+
+        // 不檢查訂單狀態：紙本已實際印出，出單狀態應如實反映
+        OrderTicket.MarkPrinted(order, OrderTicket.ParseItemIds(items));
+        return order;
     }
 
     /// <summary>
@@ -585,7 +705,16 @@ public sealed class OrderController : Controller
             {
                 order.TableNumber = null;
             }
-            await _db.SaveChangesAsync();
+            try
+            {
+                await _db.SaveChangesAsync();
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                // 背景送出的請求，沿用上方 409 的回應方式讓前端顯示訊息（v43.3）
+                LogConcurrencyConflict(orderId, nameof(ChangeChannel));
+                return Conflict(ConcurrencyConflictMessage);
+            }
         }
 
         return NoContent();
@@ -623,7 +752,16 @@ public sealed class OrderController : Controller
         _logger.LogInformation("員工 {EmployeeId} 取消未成立訂單 {OrderId}（單號 #{DailyNumber}，{ItemCount} 項品項），已刪除",
             CurrentEmployeeId, order.Id, order.DailyNumber, order.Items.Count);
         _db.Orders.Remove(order);
-        await _db.SaveChangesAsync();
+        try
+        {
+            await _db.SaveChangesAsync();
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // 另一台剛加點或出單：不可連同新品項一起刪掉（v43.3）
+            LogConcurrencyConflict(orderId, nameof(CancelPendingItems));
+            return ConcurrencyConflict(orderId);
+        }
         TempData["Success"] = $"已取消訂單 #{order.DailyNumber}。";
         return RedirectToAction(nameof(Index));
     }
@@ -661,7 +799,16 @@ public sealed class OrderController : Controller
             order.Items.Remove(item);
             _db.OrderItems.Remove(item);
             order.TotalAmount = ComputeTotal(order);
-            await _db.SaveChangesAsync();
+            try
+            {
+                await _db.SaveChangesAsync();
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                // 總額是用讀到的舊品項清單重算的，照存會蓋掉別台的變更（v43.3）
+                LogConcurrencyConflict(orderId, nameof(RemoveItem));
+                return ConcurrencyConflict(orderId);
+            }
             TempData["Success"] = "已移除品項。";
         }
 
@@ -753,7 +900,16 @@ public sealed class OrderController : Controller
 
         order.Status = OrderStatus.Completed;
         order.CompletedAt = DateTime.UtcNow;
-        await _db.SaveChangesAsync();
+        try
+        {
+            await _db.SaveChangesAsync();
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // 上面的總額比對都是用讀到的舊資料，讀取後另一台若加點，照存會讓新品項沒收到錢；一律擋下不自動重試（v43.3）
+            LogConcurrencyConflict(id, nameof(Checkout));
+            return ConcurrencyConflict(id);
+        }
         // 找零放在成功訊息中，店長找錢時可再看一次
         var discountText = order.DiscountAmount > 0 ? $"（折扣 ${order.DiscountAmount:F0}，應收 ${amountDue:F0}）" : string.Empty;
         TempData["Success"] = $"結帳完成{discountText}，收 ${receivedAmount!.Value:F0}，找零 ${receivedAmount.Value - amountDue:F0}。";
@@ -807,7 +963,16 @@ public sealed class OrderController : Controller
         order.Status = OrderStatus.Voided;
         order.VoidReason = command.Reason;
         order.VoidedByEmployeeId = CurrentEmployeeId;
-        await _db.SaveChangesAsync();
+        try
+        {
+            await _db.SaveChangesAsync();
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // 作廢會刪掉未出單品項並重算總額，以舊資料存檔可能誤刪別台剛加的品項（v43.3）
+            LogConcurrencyConflict(id, nameof(Void));
+            return ConcurrencyConflict(id);
+        }
         TempData["Success"] = pendingItems.Count > 0
             ? $"訂單已作廢，並移除 {pendingItems.Count} 項未出單品項。"
             : "訂單已作廢。";

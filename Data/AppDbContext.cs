@@ -25,6 +25,63 @@ public sealed class AppDbContext : DbContext
     public DbSet<StaffMeal> StaffMeals => Set<StaffMeal>();
     public DbSet<StaffMealItem> StaffMealItems => Set<StaffMealItem>();
 
+    // 覆寫帶 acceptAllChangesOnSuccess 的版本：無參數的 SaveChanges／SaveChangesAsync 也會轉呼叫這兩個，一處涵蓋所有存檔路徑
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        BumpOrderVersions();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        BumpOrderVersions();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    /// <summary>
+    /// 訂單版本號 +1（v43.3）：統一在這裡處理，各動作不必記得自己加，也不會漏掉只改品項或加料的情況。
+    /// 品項、加料有新增／修改／刪除時，所屬訂單也算被修改；同一次存檔每張訂單只 +1。
+    /// 新增或刪除中的訂單本身不處理（新單從 0 開始，刪掉的不需要版本）。
+    /// </summary>
+    private void BumpOrderVersions()
+    {
+        ChangeTracker.DetectChanges();
+        var orders = new HashSet<Order>();
+        // 先複製成清單：下方 Find 可能載入新實體，邊列舉邊追蹤會出錯
+        foreach (var entry in ChangeTracker.Entries().ToList())
+        {
+            if (entry.State is not (EntityState.Added or EntityState.Modified or EntityState.Deleted))
+            {
+                continue;
+            }
+            var order = entry.Entity switch
+            {
+                Order o when entry.State == EntityState.Modified => o,
+                OrderItem item => OrderOf(item),
+                // 加料只記品項編號，要經由品項找到訂單；品項沒被追蹤時 Find 會從資料庫載入
+                OrderItemAddOn addOn => addOn.OrderItem is { } parent ? OrderOf(parent)
+                    : OrderItems.Find(addOn.OrderItemId) is { } loaded ? OrderOf(loaded) : null,
+                _ => null
+            };
+            if (order is not null)
+            {
+                orders.Add(order);
+            }
+        }
+
+        foreach (var order in orders)
+        {
+            if (Entry(order).State is EntityState.Added or EntityState.Deleted)
+            {
+                continue;
+            }
+            order.Version++;
+        }
+    }
+
+    /// <summary>品項所屬訂單：導覽屬性有值就直接用（新單的編號還是暫時值），否則用 Find——先找追蹤中的，沒有才查資料庫。</summary>
+    private Order? OrderOf(OrderItem item) => item.Order ?? Orders.Find(item.OrderId);
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Employee>(entity =>
@@ -72,6 +129,11 @@ public sealed class AppDbContext : DbContext
             entity.Property(e => e.VoidReason).HasMaxLength(200);
             entity.Property(e => e.DiscountAmount).HasPrecision(10, 2);
             entity.Property(e => e.DiscountNote).HasMaxLength(100);
+            // 營業日只有日期；同營業日單號不可重複，兩台同時開單撞號時由資料庫擋下（v43.3）
+            entity.Property(e => e.BusinessDate).HasColumnType("date");
+            entity.HasIndex(e => new { e.BusinessDate, e.DailyNumber }).IsUnique();
+            // 存檔時比對版本號，讀取後被別台裝置改過就丟 DbUpdateConcurrencyException（v43.3）
+            entity.Property(e => e.Version).IsConcurrencyToken();
 
             entity.HasOne(e => e.DiscountedByEmployee)
                 .WithMany()
