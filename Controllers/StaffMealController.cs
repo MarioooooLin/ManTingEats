@@ -13,7 +13,7 @@ namespace ManTingEats.Controllers;
 
 /// <summary>
 /// 員工餐（v41）：所有登入的人都能點，只記品項與份數、不出單（口頭告訴廚房）。
-/// 成本由店長在支出記錄逐筆補填（見 ExpenseController.FillStaffMealCost）；刪除只限店長且限尚未填成本的。
+/// 成本由店長在日結頁整批填寫（v42，見 SaveCosts），只記錄、不算支出；刪除只限店長（v42.1 起可在日結頁刪除）。
 /// </summary>
 [Authorize]
 public sealed class StaffMealController : Controller
@@ -50,10 +50,11 @@ public sealed class StaffMealController : Controller
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Create(CreateStaffMealCommand command)
     {
-        // 同一品項分成多行（連點、編號輸入）時合併份數，再檢查上限，避免拆行繞過單品份數限制
+        // 同一品項分成多行（連點、編號輸入）時合併份數，再檢查上限，避免拆行繞過單品份數限制。
+        // 以 long 加總：竄改的表單送多行 int.MaxValue 時，int 加總會溢位丟例外變成錯誤頁，而不是顯示份數提示
         var lines = (command.Items ?? [])
             .GroupBy(l => l.MenuItemId)
-            .Select(g => (MenuItemId: g.Key, Quantity: g.Sum(l => l.Quantity), HasInvalid: g.Any(l => l.Quantity < 1)))
+            .Select(g => (MenuItemId: g.Key, Quantity: g.Sum(l => (long)l.Quantity), HasInvalid: g.Any(l => l.Quantity < 1)))
             .ToList();
         if (lines.Count == 0)
         {
@@ -89,7 +90,7 @@ public sealed class StaffMealController : Controller
             {
                 MenuItemId = l.MenuItemId,
                 MenuItemName = menuItems[l.MenuItemId].Name,
-                Quantity = l.Quantity
+                Quantity = (int)l.Quantity  // 已檢查在 1～MaxQuantity 內
             }).ToList()
         });
         await _db.SaveChangesAsync();

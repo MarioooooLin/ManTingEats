@@ -53,7 +53,8 @@ public sealed class OrderController : Controller
 
     /// <summary>
     /// 依單號找單（v35）：客人報單號加點或結帳時直接輸入，不必在列表裡找。
-    /// 單號每個營業日重來，先找未結帳的（同號以最新的為準），沒有再找今天營業日的單。
+    /// 單號每個營業日重來，先找今天營業日的單（未結帳優先），沒有再找前幾天遺留的未結帳單（同號以最新的為準）。
+    /// 2026-12-07 使用者決定改為今天優先（原 v35 為未結帳優先）：客人報的單號是今天的單，不應被帶到前幾天遺留的同號單。
     /// </summary>
     public async Task<IActionResult> Find(int? number)
     {
@@ -65,12 +66,13 @@ public sealed class OrderController : Controller
 
         var todayStartUtc = TaipeiTime.BusinessDayStartUtc(TaipeiTime.BusinessToday);
         var orderId = await _db.Orders
-                .Where(o => o.DailyNumber == number && o.Status == OrderStatus.Open)
-                .OrderByDescending(o => o.CreatedAt)
+                .Where(o => o.DailyNumber == number && o.CreatedAt >= todayStartUtc)
+                .OrderByDescending(o => o.Status == OrderStatus.Open)
+                .ThenByDescending(o => o.CreatedAt)
                 .Select(o => (int?)o.Id)
                 .FirstOrDefaultAsync()
             ?? await _db.Orders
-                .Where(o => o.DailyNumber == number && o.CreatedAt >= todayStartUtc)
+                .Where(o => o.DailyNumber == number && o.Status == OrderStatus.Open)
                 .OrderByDescending(o => o.CreatedAt)
                 .Select(o => (int?)o.Id)
                 .FirstOrDefaultAsync();
@@ -360,6 +362,13 @@ public sealed class OrderController : Controller
         newItems.ForEach(order.Items.Add);
         // 每次加點都重新加總，確保金額與品項清單一致（含加料）
         order.TotalAmount = ComputeTotal(order);
+        // 單行份數與價格的上限加總後仍可能超出資料庫 decimal(10,2)，存檔會失敗成錯誤頁；
+        // 以結帳收款上限為準，超過的單本來就收不了錢，先在這裡擋下並說明
+        if (order.TotalAmount > OrderLimits.MaxOrderTotal)
+        {
+            TempData["Error"] = $"訂單總額不可超過 ${OrderLimits.MaxOrderTotal:N0}，請檢查份數或品項售價。";
+            return RedirectToAction(nameof(Details), new { id = orderId });
+        }
         await _db.SaveChangesAsync();
         var summary = $"已送出 {newItems.Sum(i => i.Quantity)} 份";
         if (IsPhoneRequest)
@@ -691,6 +700,16 @@ public sealed class OrderController : Controller
         if (pendingServings > 0)
         {
             TempData["Error"] = $"尚有 {pendingServings} 份未出單，請先確認訂單或取消這些品項。";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
+        // 每次改動品項都會重算總額，正常情況兩者一致；結帳是收錢前最後一關，再以品項重算比對一次，
+        // 萬一日後有路徑漏了重算，寧可擋下也不要照錯的金額收錢（2026-12-07 稽核建議）
+        if (ComputeTotal(order) != order.TotalAmount)
+        {
+            _logger.LogWarning("訂單 {OrderId} 總額 {Stored} 與品項重算 {Computed} 不一致，已擋下結帳",
+                order.Id, order.TotalAmount, ComputeTotal(order));
+            TempData["Error"] = "訂單金額與品項不一致，無法結帳，請聯絡系統管理員。";
             return RedirectToAction(nameof(Details), new { id });
         }
 

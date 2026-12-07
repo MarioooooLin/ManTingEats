@@ -225,16 +225,22 @@ public sealed class OrderControllerTests : IDisposable
     }
 
     [Fact]
-    public async Task Find_PrefersOpenOrderThenToday()
+    public async Task Find_PrefersTodayThenOldOpenOrder()
     {
-        // 單號每天重來（v35）：前一營業日未結帳的 #3 優先於今天已結帳的 #3；#4 只有今天已結帳的
-        var oldOpen3 = SeedOrderAt(TodayStartUtc.AddHours(-3), 3, OrderStatus.Open);
-        SeedOrderAt(TodayStartUtc.AddMinutes(5), 3, OrderStatus.Completed);
+        // 單號每天重來（v35）；2026-12-07 改為今天優先：今天已結帳的 #3 優先於前一營業日未結帳的 #3；
+        // 今天沒有 #6 時才找前幾天遺留的未結帳 #6；今天同號有兩張時未結帳的優先
+        SeedOrderAt(TodayStartUtc.AddHours(-3), 3, OrderStatus.Open);
+        var today3 = SeedOrderAt(TodayStartUtc.AddMinutes(5), 3, OrderStatus.Completed);
         var today4 = SeedOrderAt(TodayStartUtc.AddMinutes(6), 4, OrderStatus.Completed);
         SeedOrderAt(TodayStartUtc.AddDays(-2), 5, OrderStatus.Completed);   // 以前已結帳的不找
+        var oldOpen6 = SeedOrderAt(TodayStartUtc.AddHours(-2), 6, OrderStatus.Open);
+        var todayOpen7 = SeedOrderAt(TodayStartUtc.AddMinutes(7), 7, OrderStatus.Open);
+        SeedOrderAt(TodayStartUtc.AddMinutes(8), 7, OrderStatus.Completed);
 
-        Assert.Equal(oldOpen3, Assert.IsType<RedirectToActionResult>(await _host.CreateController().Find(3)).RouteValues!["id"]);
+        Assert.Equal(today3, Assert.IsType<RedirectToActionResult>(await _host.CreateController().Find(3)).RouteValues!["id"]);
         Assert.Equal(today4, Assert.IsType<RedirectToActionResult>(await _host.CreateController().Find(4)).RouteValues!["id"]);
+        Assert.Equal(oldOpen6, Assert.IsType<RedirectToActionResult>(await _host.CreateController().Find(6)).RouteValues!["id"]);
+        Assert.Equal(todayOpen7, Assert.IsType<RedirectToActionResult>(await _host.CreateController().Find(7)).RouteValues!["id"]);
         var notFound = Assert.IsType<RedirectToActionResult>(await _host.CreateController().Find(5));
         Assert.Equal(nameof(ManTingEats.Controllers.OrderController.Index), notFound.ActionName);
     }
@@ -1012,6 +1018,39 @@ public sealed class OrderControllerTests : IDisposable
         var order = _host.LoadOrder(orderId);
         Assert.Equal(OrderStatus.Open, order.Status);
         Assert.Equal(0m, order.DiscountAmount);
+    }
+
+    [Fact]
+    public async Task Checkout_StoredTotalMismatchesItems_Blocked()
+    {
+        // 2026-12-07：結帳前以品項重算比對，存著的總額與品項不一致時寧可擋下，不照錯的金額收錢
+        var orderId = _host.SeedOrder(OrderStatus.Open, Item(quantity: 2, isPrinted: true));
+        using (var db = _host.CreateDbContext())
+        {
+            db.Orders.Single(o => o.Id == orderId).TotalAmount = 150m;
+            db.SaveChanges();
+        }
+        var controller = _host.CreateController();
+
+        await controller.Checkout(orderId, 500m);
+
+        Assert.Equal(OrderStatus.Open, _host.LoadOrder(orderId).Status);
+        Assert.Equal("訂單金額與品項不一致，無法結帳，請聯絡系統管理員。", controller.TempData["Error"]);
+    }
+
+    [Fact]
+    public async Task AddItems_TotalExceedsMaxOrderTotal_BlockedWithoutSaving()
+    {
+        // 2026-12-07：總額超過上限時擋下並提示，而不是存檔失敗變成錯誤頁
+        var orderId = _host.SeedOrder(OrderStatus.Open, Item(isPrinted: true, unitPrice: OrderLimits.MaxOrderTotal - 50m));
+        var controller = _host.CreateController();
+
+        await controller.AddItems(orderId, Batch(AddCommand(SimpleItemId, quantity: 1)));
+
+        var order = _host.LoadOrder(orderId);
+        Assert.Single(order.Items);
+        Assert.Equal(OrderLimits.MaxOrderTotal - 50m, order.TotalAmount);
+        Assert.Equal("訂單總額不可超過 $100,000，請檢查份數或品項售價。", controller.TempData["Error"]);
     }
 
     [Fact]

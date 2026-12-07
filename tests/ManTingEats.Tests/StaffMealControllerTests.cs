@@ -95,6 +95,7 @@ public sealed class StaffMealControllerTests : IDisposable
             Command((999, 1)),
             Command(),
             Command((OrderControllerTestHost.SimpleItemId, StaffMealLimits.MaxQuantity), (OrderControllerTestHost.SimpleItemId, 1)),
+            Command((OrderControllerTestHost.SimpleItemId, int.MaxValue), (OrderControllerTestHost.SimpleItemId, int.MaxValue)),  // 合併份數不可溢位成錯誤頁（2026-12-07）
             Command(manyItems),
         ];
         foreach (var command in invalid)

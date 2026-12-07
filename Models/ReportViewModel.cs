@@ -78,6 +78,11 @@ public sealed class ReportViewModel
     public static string ShareText(decimal ratio)
     {
         var percent = ratio * 100;
+        // 有賣出但未滿 0.05%（一位小數會捨成 0.0%）時顯示「<0.1%」，不要看起來像沒賣
+        if (percent > 0 && Math.Round(percent, 1) == 0)
+        {
+            return "<0.1%";
+        }
         // 以四捨五入後的一位小數判斷：0.96% 會顯示成 1.0%，此時改用整數「1%」與其他占比一致
         return percent > 0 && Math.Round(percent, 1) < 1
             ? percent.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "%"

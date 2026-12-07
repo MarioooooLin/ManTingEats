@@ -5,8 +5,17 @@ namespace ManTingEats.Models.Commands;
 
 public static class OrderLimits
 {
-    /// <summary>單行品項／加料數量上限；避免極端值使金額超出資料庫 decimal(10,2) 範圍導致存檔失敗。</summary>
+    /// <summary>
+    /// 單行品項／加料數量上限，擋掉明顯誤按的份數。單靠此上限不足以保證金額不超出資料庫 decimal(10,2)
+    /// （售價、加料價也有上限，相乘後仍可能超過），整張單另以 <see cref="MaxOrderTotal"/> 把關。
+    /// </summary>
     public const int MaxQuantity = 99;
+
+    /// <summary>
+    /// 訂單總額上限（2026-12-07）：與結帳收款上限 <see cref="Services.CashPayment.MaxReceivedAmount"/> 相同，
+    /// 超過的單收不了錢；也遠低於 decimal(10,2) 的上限，避免存檔失敗。
+    /// </summary>
+    public const decimal MaxOrderTotal = 100_000m;
 
     /// <summary>桌號長度上限（2026-10-05 使用者決議只限制長度、中英數皆可）；資料庫欄位為 20，在此範圍內調整不需 Migration。</summary>
     public const int MaxTableNumberLength = 10;
