@@ -617,6 +617,37 @@ public sealed class OrderControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task RemoveItem_PrintedItem_Blocked()
+    {
+        // 2026-12-07：已出單品項不可移除，否則移光後可「取消」整張刪除、不留紀錄；要退須整張作廢
+        var orderId = _host.SeedOrder(OrderStatus.Open, Item(quantity: 2, isPrinted: true), Item());
+        var printedId = _host.LoadOrder(orderId).Items.Single(i => i.IsPrinted).Id;
+        var controller = _host.CreateController();
+
+        await controller.RemoveItem(orderId, printedId);
+
+        var order = _host.LoadOrder(orderId);
+        Assert.Equal(2, order.Items.Count);
+        Assert.Equal(300m, order.TotalAmount);
+        Assert.Equal("已出單的品項無法移除；客人要退請在結帳時用「給折扣」扣掉，整張不要請作廢。", controller.TempData["Error"]);
+    }
+
+    [Fact]
+    public async Task RemoveItem_PrintedItem_OrderCannotThenBeCancelled()
+    {
+        // 稽核發現的路徑：移除全部已出單品項 → 取消 → 整張單從資料庫消失。修正後訂單必須還在
+        var orderId = _host.SeedOrder(OrderStatus.Open, Item(isPrinted: true));
+        var printedId = _host.LoadOrder(orderId).Items.Single().Id;
+
+        await _host.CreateController().RemoveItem(orderId, printedId);
+        await _host.CreateController().CancelPendingItems(orderId);
+
+        using var db = _host.CreateDbContext();
+        Assert.True(db.Orders.Any(o => o.Id == orderId));
+        Assert.Single(_host.LoadOrder(orderId).Items);
+    }
+
+    [Fact]
     public async Task CancelPendingItems_NothingEverPrinted_DeletesOrder()
     {
         // v15：未成立（從未出單）的訂單取消即刪除，連同品項與加料，不留作廢紀錄
@@ -942,6 +973,45 @@ public sealed class OrderControllerTests : IDisposable
 
         Assert.Equal(OrderStatus.Open, _host.LoadOrder(orderId).Status);
         Assert.NotNull(controller.TempData["Error"]);
+    }
+
+    [Fact]
+    public async Task Checkout_ExpectedTotalMatches_Completes()
+    {
+        var orderId = _host.SeedOrder(OrderStatus.Open, Item(quantity: 2, isPrinted: true));
+        var controller = _host.CreateController();
+
+        await controller.Checkout(orderId, 200m, expectedTotal: 200m);
+
+        Assert.Equal(OrderStatus.Completed, _host.LoadOrder(orderId).Status);
+    }
+
+    [Fact]
+    public async Task Checkout_TotalChangedSinceModalOpened_BlockedWithoutDiscount()
+    {
+        // 2026-12-07：結帳視窗開著時被另一台裝置加點（畫面 200，實際 300），擋下請重新確認
+        var orderId = _host.SeedOrder(OrderStatus.Open, Item(quantity: 3, isPrinted: true));
+        var controller = _host.CreateController();
+
+        await controller.Checkout(orderId, 500m, expectedTotal: 200m);
+
+        Assert.Equal(OrderStatus.Open, _host.LoadOrder(orderId).Status);
+        Assert.Equal("訂單金額已變動（目前 $300），請重新開啟結帳視窗確認後再結帳。", controller.TempData["Error"]);
+    }
+
+    [Fact]
+    public async Task Checkout_StaleDiscountAgainstChangedTotal_Blocked()
+    {
+        // 稽核發現的路徑：畫面原價 200 打 9 折送 180，實際總額已變 300；修正前會照收、記下折扣 120
+        var orderId = _host.SeedOrder(OrderStatus.Open, Item(quantity: 3, isPrinted: true));
+        var controller = _host.CreateController();
+
+        await controller.Checkout(orderId, 180m, discountedAmount: 180m,
+            discountReason: DiscountReason.RegularCustomer, expectedTotal: 200m);
+
+        var order = _host.LoadOrder(orderId);
+        Assert.Equal(OrderStatus.Open, order.Status);
+        Assert.Equal(0m, order.DiscountAmount);
     }
 
     [Fact]

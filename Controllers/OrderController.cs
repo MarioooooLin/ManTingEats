@@ -639,6 +639,14 @@ public sealed class OrderController : Controller
         }
 
         var item = order.Items.SingleOrDefault(i => i.Id == orderItemId);
+        // 已出單品項廚房已做、客人可能已吃，不可移除；否則移光後可「取消」整張刪除、不留紀錄（2026-12-07 使用者決議）。
+        // 客人要退時結帳用「給折扣」扣掉（同 Square 的招待做法），整張不要則「作廢」。畫面上已出單品項不顯示「移除」，此處為後端再檢查一次
+        if (item is { IsPrinted: true })
+        {
+            TempData["Error"] = "已出單的品項無法移除；客人要退請在結帳時用「給折扣」扣掉，整張不要請作廢。";
+            return RedirectToAction(nameof(Details), new { id = orderId });
+        }
+
         if (item is not null)
         {
             order.Items.Remove(item);
@@ -658,7 +666,8 @@ public sealed class OrderController : Controller
         decimal? receivedAmount,
         decimal? discountedAmount = null,
         DiscountReason? discountReason = null,
-        string? discountNote = null)
+        string? discountNote = null,
+        decimal? expectedTotal = null)
     {
         var order = await _db.Orders
             .Include(o => o.Items)
@@ -682,6 +691,14 @@ public sealed class OrderController : Controller
         if (pendingServings > 0)
         {
             TempData["Error"] = $"尚有 {pendingServings} 份未出單，請先確認訂單或取消這些品項。";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
+        // 結帳視窗開著時另一台裝置可能已加點，畫面上的原價與折扣都以舊金額計算，照收會讓新品項變免費；
+        // 前端送出畫面上的原價，與目前總額不同就擋下請重新整理（2026-12-07）
+        if (expectedTotal is not null && expectedTotal.Value != order.TotalAmount)
+        {
+            TempData["Error"] = $"訂單金額已變動（目前 ${order.TotalAmount:F0}），請重新開啟結帳視窗確認後再結帳。";
             return RedirectToAction(nameof(Details), new { id });
         }
 

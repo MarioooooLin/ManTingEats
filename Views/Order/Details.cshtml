@@ -49,6 +49,7 @@
         "清單確認好後按<strong>送出並出單</strong>，廚房單會自動印出。用手機點的單不會出單，要到 iPad 按<strong>確認訂單</strong>。",
         "內用出完單會回到點餐頁，等客人吃完再來結帳；外帶出完單會直接跳出結帳視窗。",
         "開錯內用／外帶，或客人改變主意：按單號旁的<strong>改外帶</strong>／<strong>改內用</strong>，按錯再按一次就改回來。已出的單不會重印；本次點餐清單不會被清掉。",
+        "點錯還沒出單的品項，可在下方明細按<strong>移除</strong>；已出單的品項不能移除；客人要退，結帳時按<strong>給折扣</strong>扣掉並寫明退了什麼，整張不要就<strong>作廢</strong>。",
         "結帳：按<strong>結帳</strong>，收剛好就按<strong>收剛好，直接結帳</strong>；要找零就輸入收款金額，要打折、抹零就按<strong>給折扣</strong>。"
     })
 }
@@ -405,6 +406,8 @@
                 </div>
                 @* 單一表單：「收剛好」與「確認結帳」都送出同一份資料，折扣欄位（v8）才能一併帶到後端；表單包住內容與底部按鈕列 *@
                 <form asp-action="Checkout" asp-route-id="@order.Id" method="post" id="checkoutForm" data-total="@totalText" class="checkout-form">
+                @* 畫面上的原價，後端比對目前總額，結帳視窗開著時被加點就擋下（2026-12-07） *@
+                <input type="hidden" name="expectedTotal" value="@totalText" />
                 <div class="modal-body">
                         <div class="text-center mb-3">
                             <span class="text-muted me-2">應收</span>
@@ -522,7 +525,8 @@
                         }
                     </td>
                     <td class="text-end">
-                        @if (order.Status == OrderStatus.Open)
+                        @* 只有待出單品項可移除；已出單的要退請整張作廢（2026-12-07） *@
+                        @if (order.Status == OrderStatus.Open && !item.IsPrinted)
                         {
                             <form asp-action="RemoveItem" method="post" class="d-inline" onsubmit="return confirm('確定要移除此品項？');">
                                 <input type="hidden" name="orderId" value="@order.Id" />
