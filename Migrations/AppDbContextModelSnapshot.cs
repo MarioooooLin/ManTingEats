@@ -47,6 +47,22 @@ namespace ManTingEats.Migrations
                     b.ToTable("AddOns");
                 });
 
+            modelBuilder.Entity("ManTingEats.Models.Entities.AppSetting", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
+                    b.HasKey("Key");
+
+                    b.ToTable("AppSettings");
+                });
+
             modelBuilder.Entity("ManTingEats.Models.Entities.DailyClosing", b =>
                 {
                     b.Property<int>("Id")
@@ -415,6 +431,202 @@ namespace ManTingEats.Migrations
                     b.ToTable("MenuItems");
                 });
 
+            modelBuilder.Entity("ManTingEats.Models.Entities.MobileOrder", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("BusinessDate")
+                        .HasColumnType("date");
+
+                    b.Property<int>("Channel")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("ConfirmedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int?>("ConfirmedByEmployeeId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("DeletedByEmployeeId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("DeviceHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("IpAddress")
+                        .HasMaxLength(45)
+                        .HasColumnType("varchar(45)");
+
+                    b.Property<bool>("IsPackaging")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<int>("KeyVersion")
+                        .HasColumnType("int");
+
+                    b.Property<string>("PickupCode")
+                        .HasMaxLength(2)
+                        .HasColumnType("varchar(2)");
+
+                    b.Property<int?>("ResultOrderId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("SubmittedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int?>("TargetOrderId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("TotalAmount")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("decimal(10,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ConfirmedByEmployeeId");
+
+                    b.HasIndex("DeletedByEmployeeId");
+
+                    b.HasIndex("ResultOrderId");
+
+                    b.HasIndex("TargetOrderId");
+
+                    b.HasIndex("BusinessDate", "PickupCode")
+                        .IsUnique();
+
+                    b.HasIndex("DeviceHash", "BusinessDate");
+
+                    b.HasIndex("Status", "SubmittedAt");
+
+                    b.ToTable("MobileOrders");
+                });
+
+            modelBuilder.Entity("ManTingEats.Models.Entities.MobileOrderBlock", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int>("CreatedByEmployeeId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ValueHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByEmployeeId");
+
+                    b.HasIndex("Kind", "ValueHash");
+
+                    b.ToTable("MobileOrderBlocks");
+                });
+
+            modelBuilder.Entity("ManTingEats.Models.Entities.MobileOrderItem", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("CustomerNote")
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<int>("MenuItemId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("MenuItemName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<int>("MobileOrderId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("int");
+
+                    b.Property<string>("QuickNotes")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<int?>("SpiceLevel")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("UnitPrice")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("decimal(10,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MenuItemId");
+
+                    b.HasIndex("MobileOrderId");
+
+                    b.ToTable("MobileOrderItems");
+                });
+
+            modelBuilder.Entity("ManTingEats.Models.Entities.MobileOrderItemAddOn", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("AddOnId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("AddOnName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<int>("MobileOrderItemId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("UnitPrice")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("decimal(10,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AddOnId");
+
+                    b.HasIndex("MobileOrderItemId");
+
+                    b.ToTable("MobileOrderItemAddOns");
+                });
+
             modelBuilder.Entity("ManTingEats.Models.Entities.Order", b =>
                 {
                     b.Property<int>("Id")
@@ -457,6 +669,9 @@ namespace ManTingEats.Migrations
 
                     b.Property<int>("Status")
                         .HasColumnType("int");
+
+                    b.Property<DateTime?>("SubmittedAt")
+                        .HasColumnType("datetime(6)");
 
                     b.Property<string>("TableNumber")
                         .HasMaxLength(20)
@@ -763,6 +978,86 @@ namespace ManTingEats.Migrations
                     b.Navigation("Category");
                 });
 
+            modelBuilder.Entity("ManTingEats.Models.Entities.MobileOrder", b =>
+                {
+                    b.HasOne("ManTingEats.Models.Entities.Employee", "ConfirmedByEmployee")
+                        .WithMany()
+                        .HasForeignKey("ConfirmedByEmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("ManTingEats.Models.Entities.Employee", "DeletedByEmployee")
+                        .WithMany()
+                        .HasForeignKey("DeletedByEmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("ManTingEats.Models.Entities.Order", "ResultOrder")
+                        .WithMany()
+                        .HasForeignKey("ResultOrderId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("ManTingEats.Models.Entities.Order", "TargetOrder")
+                        .WithMany()
+                        .HasForeignKey("TargetOrderId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("ConfirmedByEmployee");
+
+                    b.Navigation("DeletedByEmployee");
+
+                    b.Navigation("ResultOrder");
+
+                    b.Navigation("TargetOrder");
+                });
+
+            modelBuilder.Entity("ManTingEats.Models.Entities.MobileOrderBlock", b =>
+                {
+                    b.HasOne("ManTingEats.Models.Entities.Employee", "CreatedByEmployee")
+                        .WithMany()
+                        .HasForeignKey("CreatedByEmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("CreatedByEmployee");
+                });
+
+            modelBuilder.Entity("ManTingEats.Models.Entities.MobileOrderItem", b =>
+                {
+                    b.HasOne("ManTingEats.Models.Entities.MenuItem", "MenuItem")
+                        .WithMany()
+                        .HasForeignKey("MenuItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ManTingEats.Models.Entities.MobileOrder", "MobileOrder")
+                        .WithMany("Items")
+                        .HasForeignKey("MobileOrderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("MenuItem");
+
+                    b.Navigation("MobileOrder");
+                });
+
+            modelBuilder.Entity("ManTingEats.Models.Entities.MobileOrderItemAddOn", b =>
+                {
+                    b.HasOne("ManTingEats.Models.Entities.AddOn", "AddOn")
+                        .WithMany()
+                        .HasForeignKey("AddOnId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ManTingEats.Models.Entities.MobileOrderItem", "MobileOrderItem")
+                        .WithMany("AddOns")
+                        .HasForeignKey("MobileOrderItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("AddOn");
+
+                    b.Navigation("MobileOrderItem");
+                });
+
             modelBuilder.Entity("ManTingEats.Models.Entities.Order", b =>
                 {
                     b.HasOne("ManTingEats.Models.Entities.Employee", "CreatedByEmployee")
@@ -901,6 +1196,16 @@ namespace ManTingEats.Migrations
             modelBuilder.Entity("ManTingEats.Models.Entities.MenuItem", b =>
                 {
                     b.Navigation("OrderItems");
+                });
+
+            modelBuilder.Entity("ManTingEats.Models.Entities.MobileOrder", b =>
+                {
+                    b.Navigation("Items");
+                });
+
+            modelBuilder.Entity("ManTingEats.Models.Entities.MobileOrderItem", b =>
+                {
+                    b.Navigation("AddOns");
                 });
 
             modelBuilder.Entity("ManTingEats.Models.Entities.Order", b =>

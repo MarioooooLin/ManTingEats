@@ -20,7 +20,9 @@
     "客人報單號要加點或結帳：在<strong>單號</strong>輸入框打號碼按<strong>找單</strong>，或在下方<strong>未結帳</strong>（黃底）點那張單。",
     "內用吃完要結帳：直接按那張單右邊的<strong>結帳</strong>。",
     "需要記桌號時，才用右上角的<strong>指定桌號開單</strong>；查已結帳或以前的單用選單的<strong>訂單查詢</strong>。",
-    "內用出完單會回到這頁，上方大字顯示<strong>#單號 已出單</strong>；剛回來的 1.5 秒內<strong>內用</strong>、<strong>外帶</strong>按不下去，避免多點一下開出新單。"
+    "內用出完單會回到這頁，上方大字顯示<strong>#單號 已出單</strong>；剛回來的 1.5 秒內<strong>內用</strong>、<strong>外帶</strong>按不下去，避免多點一下開出新單。",
+    "<strong>手機點單</strong>（顧客掃 QR Code 點的）要店員確認才成單：按<strong>確認並出單</strong>會建立訂單並直接出單；不受理就按<strong>刪除</strong>。",
+    "手機點單內用 10 分鐘、外帶 20 分鐘沒確認會自動失效；開店時按<strong>開始受理</strong>，到隔天 06:00 自動停止；太忙或打烊可按<strong>停止受理</strong>，之後可再開始。"
 })
 
 @* 內用出完單回到這裡（v40）：大字顯示單號；一鍵開單先停用 1.5 秒，避免以為沒反應再點一下而多開一張單 *@
@@ -67,6 +69,9 @@
         <button type="submit" class="btn btn-primary px-4">找單</button>
     </div>
 </form>
+
+@* 手機點單佇列（v44.1）：顧客手機送出、等店員確認的點單；全站提醒點下去會跳到這裡 *@
+@await Component.InvokeAsync("MobileQueue")
 
 @* 未結帳訂單（v19）：不限營業日、不限筆數，客人報單號即可在此找到要加點或結帳的單 *@
 @* 標題與卡片加強（v35）：店長反映看不出這區是未結帳，標題加粗加數量徽章、卡片改黃底＋左側色條 *@

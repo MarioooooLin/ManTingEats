@@ -27,6 +27,11 @@ public sealed class AppDbContext : DbContext
     public DbSet<DayInfo> DayInfos => Set<DayInfo>();
     public DbSet<EventTag> EventTags => Set<EventTag>();
     public DbSet<DayInfoEventTag> DayInfoEventTags => Set<DayInfoEventTag>();
+    public DbSet<MobileOrder> MobileOrders => Set<MobileOrder>();
+    public DbSet<MobileOrderItem> MobileOrderItems => Set<MobileOrderItem>();
+    public DbSet<MobileOrderItemAddOn> MobileOrderItemAddOns => Set<MobileOrderItemAddOn>();
+    public DbSet<MobileOrderBlock> MobileOrderBlocks => Set<MobileOrderBlock>();
+    public DbSet<AppSetting> AppSettings => Set<AppSetting>();
 
     // 覆寫帶 acceptAllChangesOnSuccess 的版本：無參數的 SaveChanges／SaveChangesAsync 也會轉呼叫這兩個，一處涵蓋所有存檔路徑
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
@@ -261,6 +266,70 @@ public sealed class AppDbContext : DbContext
                 .WithMany()
                 .HasForeignKey(e => e.EventTagId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<MobileOrder>(entity =>
+        {
+            entity.Property(e => e.PickupCode).HasMaxLength(2);
+            entity.Property(e => e.DeviceHash).HasMaxLength(64);
+            entity.Property(e => e.IpAddress).HasMaxLength(45);
+            entity.Property(e => e.BusinessDate).HasColumnType("date");
+            entity.Property(e => e.TotalAmount).HasPrecision(10, 2);
+            // 佇列依狀態與送出時間查；頻率限制依手機與營業日查
+            entity.HasIndex(e => new { e.Status, e.SubmittedAt });
+            entity.HasIndex(e => new { e.DeviceHash, e.BusinessDate });
+            // 同營業日取件代碼不可重複；未配發（null）者不受限：MySQL 與 SQLite 的唯一索引皆允許多筆 NULL，不需 filtered index
+            entity.HasIndex(e => new { e.BusinessDate, e.PickupCode }).IsUnique();
+            // 訂單與員工都只作廢／停用不刪除，一律 Restrict 防誤刪連帶清掉點單紀錄
+            entity.HasOne(e => e.TargetOrder).WithMany()
+                .HasForeignKey(e => e.TargetOrderId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(e => e.ResultOrder).WithMany()
+                .HasForeignKey(e => e.ResultOrderId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(e => e.ConfirmedByEmployee).WithMany()
+                .HasForeignKey(e => e.ConfirmedByEmployeeId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(e => e.DeletedByEmployee).WithMany()
+                .HasForeignKey(e => e.DeletedByEmployeeId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<MobileOrderItem>(entity =>
+        {
+            entity.Property(e => e.MenuItemName).HasMaxLength(100);
+            entity.Property(e => e.UnitPrice).HasPrecision(10, 2);
+            entity.Property(e => e.QuickNotes).HasMaxLength(100);
+            entity.Property(e => e.CustomerNote).HasMaxLength(20);
+            entity.HasOne(e => e.MobileOrder)
+                .WithMany(o => o.Items)
+                .HasForeignKey(e => e.MobileOrderId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.MenuItem).WithMany()
+                .HasForeignKey(e => e.MenuItemId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<MobileOrderItemAddOn>(entity =>
+        {
+            entity.Property(e => e.AddOnName).HasMaxLength(100);
+            entity.Property(e => e.UnitPrice).HasPrecision(10, 2);
+            entity.HasOne(e => e.MobileOrderItem)
+                .WithMany(i => i.AddOns)
+                .HasForeignKey(e => e.MobileOrderItemId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.AddOn).WithMany()
+                .HasForeignKey(e => e.AddOnId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<MobileOrderBlock>(entity =>
+        {
+            entity.Property(e => e.ValueHash).HasMaxLength(64);
+            entity.HasIndex(e => new { e.Kind, e.ValueHash });
+            entity.HasOne(e => e.CreatedByEmployee).WithMany()
+                .HasForeignKey(e => e.CreatedByEmployeeId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<AppSetting>(entity =>
+        {
+            entity.HasKey(e => e.Key);
+            entity.Property(e => e.Key).HasMaxLength(50);
+            entity.Property(e => e.Value).HasMaxLength(200);
         });
 
         modelBuilder.Entity<Expense>(entity =>

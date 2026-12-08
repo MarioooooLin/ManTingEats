@@ -93,6 +93,7 @@
                                     @if (isManager)
                                     {
                                         <li><a class="dropdown-item @(currentController == "Employee" ? "active" : "")" asp-area="" asp-controller="Employee" asp-action="Index">帳號管理</a></li>
+                                        <li><a class="dropdown-item @(currentController == "MobileOrderAdmin" ? "active" : "")" asp-area="" asp-controller="MobileOrderAdmin" asp-action="Index">手機點餐</a></li>
                                     }
                                     <li>
                                         <form asp-controller="Account" asp-action="Logout" method="post">
@@ -124,6 +125,8 @@
                 var viewingOrderId = currentController == "Order" && currentAction == "Details"
                     && int.TryParse(ViewContext.RouteData.Values["id"]?.ToString(), out var routeOrderId) ? routeOrderId : (int?)null;
                 @await Component.InvokeAsync("PendingPrintAlert", new { excludeOrderId = viewingOrderId })
+                @* 手機點單待確認提醒（v44.1）：容器一律輸出，由輪詢決定顯示 *@
+                @await Component.InvokeAsync("MobileOrderAlert")
             }
             @RenderBody()
         </main>

@@ -1,0 +1,65 @@
+@using ManTingEats.Models.Enums
+@model ManTingEats.Models.Entities.MobileOrder
+@{
+    ViewData["Title"] = "點單狀態";
+    var status = Model.Status.ToString().ToLowerInvariant();
+}
+@* 清空購物車的腳本（見最下方）必須保留：送出成功才會導到這頁，否則購物車會殘留 *@
+<h1 class="h3 mt-2">您的點單</h1>
+
+<div id="state-pending" class="@(Model.Status == MobileOrderStatus.Pending ? "" : "d-none")">
+    <div class="alert alert-warning fs-5" role="alert">已送出，等待店員確認。確認後這裡會顯示單號。</div>
+    @if (Model.PickupCode is not null)
+    {
+        <div class="fs-4 mb-2">取件代碼：<strong>@Model.PickupCode</strong></div>
+    }
+    <div class="fs-5 mb-3">合計（原價）：$@Model.TotalAmount.ToString("F0")</div>
+    <form method="post" asp-action="Cancel" asp-route-id="@Model.Id"
+          onsubmit="return confirm('確定要取消這張點單嗎？');">
+        <button type="submit" class="btn btn-outline-danger btn-lg w-100" style="min-height:44px">取消點單</button>
+    </form>
+</div>
+
+<div id="state-confirmed" class="@(Model.Status == MobileOrderStatus.Confirmed ? "" : "d-none")">
+    <div class="alert alert-success text-center" role="alert">
+        <div class="fs-5">店員已確認，您的單號</div>
+        <div class="fw-bold" style="font-size:4rem" id="daily-number">@(Model.ResultOrder is null ? "" : "#" + Model.ResultOrder.DailyNumber)</div>
+    </div>
+</div>
+
+<div id="state-rejected" class="@(Model.Status is MobileOrderStatus.StoreDeleted or MobileOrderStatus.Expired ? "" : "d-none")">
+    <div class="alert alert-danger fs-5" role="alert">店家未受理，請洽櫃台。</div>
+</div>
+
+<div id="state-cancelled" class="@(Model.Status == MobileOrderStatus.CustomerCancelled ? "" : "d-none")">
+    <div class="alert alert-secondary fs-5" role="alert">已取消。</div>
+</div>
+
+@section Scripts {
+    <script>
+        // 送出成功才會走到這頁：清掉本機購物車（鍵為 mte_m_cart_營業日），失敗時保留以便修改後重送
+        try {
+            Object.keys(localStorage).filter(function (k) { return k.indexOf('mte_m_cart_') === 0; })
+                .forEach(function (k) { localStorage.removeItem(k); });
+        } catch (e) { /* localStorage 不可用就沒有購物車要清 */ }
+
+        // 每 5 秒查一次狀態；狀態一變就整頁重新載入（頁面內容由伺服器依狀態繪製），離開待確認後即停止輪詢
+        (function () {
+            var current = '@status';
+            if (current !== 'pending') return;
+            var timer = setInterval(function () {
+                fetch('/m/Order/@Model.Id/State', { credentials: 'same-origin', cache: 'no-store' })
+                    .then(function (r) {
+                        // 404、或換金鑰／cookie 到期後被導到「QR 已失效」頁（200 的 HTML）：不再輪詢，重載一次顯示失效說明
+                        var isJson = (r.headers.get('content-type') || '').indexOf('application/json') >= 0;
+                        if (!r.ok || !isJson) { clearInterval(timer); location.reload(); return null; }
+                        return r.json();
+                    })
+                    .then(function (s) {
+                        if (s && s.status !== current) { clearInterval(timer); location.reload(); }
+                    })
+                    .catch(function () { /* 網路暫時不通，下一輪再試 */ });
+            }, 5000);
+        })();
+    </script>
+}

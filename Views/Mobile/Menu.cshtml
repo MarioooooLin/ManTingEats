@@ -1,0 +1,416 @@
+@using ManTingEats.Models.Commands
+@using ManTingEats.Services
+@model ManTingEats.Models.MobileMenuViewModel
+@{
+    ViewData["Title"] = "手機點餐";
+}
+@* 顧客點餐頁（v44.1）：文字菜單、客製化面板、我的點單。購物車存在手機 localStorage（鍵含營業日），
+   送出由 POST /m/Submit 處理，價格全部由伺服器重算；這裡顯示的金額只是原價參考。 *@
+<style>
+    .m-cat { margin: 1.5rem 0 .5rem; font-size: 1.35rem; font-weight: 700; }
+    .m-item { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .5rem 0; border-bottom: 1px solid #dee2e6; }
+    .m-item-name { font-size: 1.2rem; font-weight: 600; }
+    .m-item-price { color: #6c757d; }
+    .m-btn { min-height: 48px; min-width: 48px; font-size: 1.15rem; }
+    .m-chip { min-height: 44px; padding: .25rem 1rem; font-size: 1.1rem; font-weight: 600; }
+    .m-sheet { position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 1050; display: flex; align-items: flex-end; justify-content: center; }
+    .m-sheet[hidden] { display: none; }
+    .m-sheet-body { background: #fff; width: 100%; max-width: 640px; max-height: 92vh; max-height: 92dvh; overflow-y: auto; border-radius: 1rem 1rem 0 0; padding: 1rem; }
+    .m-stepper { display: inline-flex; align-items: center; gap: .5rem; }
+    .m-stepper .m-qty { min-width: 2.5rem; text-align: center; font-size: 1.3rem; font-weight: 700; }
+    .m-section { margin-top: 1rem; }
+    .m-section-title { font-weight: 700; margin-bottom: .25rem; }
+    .m-spice-group { display: flex; gap: .25rem; }
+    .m-spice-group .btn { flex: 1; min-height: 48px; font-size: 1.2rem; }
+    .m-addon-row { display: flex; align-items: center; justify-content: space-between; min-height: 48px; gap: .5rem; }
+    .m-addon-row label { flex: 1; min-height: 44px; display: flex; align-items: center; gap: .5rem; }
+    .m-addon-row input[type=checkbox] { width: 1.5rem; height: 1.5rem; }
+    .m-cart-line { padding: .75rem 0; border-bottom: 1px solid #dee2e6; }
+    .m-cart-meta { color: #6c757d; font-size: 1rem; }
+    .m-channel .btn { min-height: 56px; font-size: 1.25rem; }
+    .m-submit { min-height: 56px; font-size: 1.3rem; font-weight: 700; }
+    .m-bar { position: fixed; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid #dee2e6; padding: .5rem 1rem; z-index: 1040; }
+    .m-bar-inner { max-width: 640px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+    .m-bar[hidden] { display: none; }
+    main { padding-bottom: 6rem; }
+</style>
+
+<h1 class="h3 mt-2">手機點餐</h1>
+<p class="text-muted mb-1">選好餐點後，到最下方「我的點單」送出，店員確認後才會開始製作。</p>
+
+@if (!string.IsNullOrEmpty(Model.Error))
+{
+    <div class="alert alert-danger fs-5" role="alert" id="mError">@Model.Error</div>
+}
+
+@foreach (var category in Model.Categories)
+{
+    <h2 class="m-cat">@category.Name</h2>
+    foreach (var item in category.Items)
+    {
+        <div class="m-item">
+            <div>
+                <div class="m-item-name">@item.Name</div>
+                <div class="m-item-price">$@item.Price.ToString("F0")</div>
+            </div>
+            <button type="button" class="btn btn-primary m-btn" data-add="@item.Id" aria-label="加入 @item.Name">加入</button>
+        </div>
+    }
+}
+
+<h2 class="m-cat" id="myOrder">我的點單</h2>
+<div id="cartEmpty" class="text-muted fs-5">還沒有選任何餐點</div>
+<div id="cartLines"></div>
+<div id="cartTotalRow" class="d-flex justify-content-between align-items-center mt-3 fs-4 fw-bold" hidden>
+    <span>合計（原價）</span><span id="cartTotal">$0</span>
+</div>
+
+<form method="post" action="/m/Submit" id="submitForm" class="mt-3">
+    @Html.AntiForgeryToken()
+    <div id="hiddenFields"></div>
+    <div class="m-section-title">請選擇</div>
+    <div class="btn-group w-100 m-channel" role="group" aria-label="內用或外帶">
+        <input type="radio" class="btn-check" name="Channel" id="chDineIn" value="DineIn" autocomplete="off" required />
+        <label class="btn btn-outline-primary" for="chDineIn">內用</label>
+        <input type="radio" class="btn-check" name="Channel" id="chTakeout" value="Takeout" autocomplete="off" />
+        <label class="btn btn-outline-primary" for="chTakeout">外帶</label>
+    </div>
+    <button type="submit" class="btn btn-success w-100 mt-3 m-submit" id="submitBtn" disabled>送出點單</button>
+    <div class="text-muted mt-2">送出後請稍候，店員確認才算成立；店員太忙未確認時，點單會自動作廢。</div>
+</form>
+
+<div class="m-bar" id="cartBar" hidden>
+    <div class="m-bar-inner">
+        <div class="fs-5"><span id="barCount">0</span> 份　<strong id="barTotal">$0</strong></div>
+        <a class="btn btn-success m-btn" href="#myOrder">我的點單</a>
+    </div>
+</div>
+
+@* 客製化面板：數量、辣度、加料、快選、顧客備註 *@
+<div class="m-sheet" id="sheet" hidden>
+    <div class="m-sheet-body" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+        <div class="d-flex justify-content-between align-items-start">
+            <div>
+                <div class="fs-4 fw-bold" id="sheetTitle"></div>
+                <div class="text-muted" id="sheetPrice"></div>
+            </div>
+            <button type="button" class="btn btn-outline-secondary m-btn" id="sheetClose" aria-label="關閉">✕</button>
+        </div>
+
+        <div class="m-section d-flex justify-content-between align-items-center">
+            <span class="m-section-title mb-0">份數</span>
+            <span class="m-stepper">
+                <button type="button" class="btn btn-outline-primary m-btn" id="qtyMinus" aria-label="減少">−</button>
+                <span class="m-qty" id="qtyValue">1</span>
+                <button type="button" class="btn btn-outline-primary m-btn" id="qtyPlus" aria-label="增加">＋</button>
+            </span>
+        </div>
+
+        <div class="m-section" id="spiceSection">
+            <div class="m-section-title">🌶️ 辣度 <span class="text-muted fw-normal">（1 不辣 → 7 最辣）</span></div>
+            <div class="m-spice-group" role="group" aria-label="辣度">
+                @for (var level = OrderLimits.MinSpiceLevel; level <= OrderLimits.MaxSpiceLevel; level++)
+                {
+                    <button type="button" class="btn btn-outline-danger" data-spice="@level">@level</button>
+                }
+            </div>
+        </div>
+
+        <div class="m-section" id="addOnSection">
+            <div class="m-section-title">加料</div>
+            <div id="addOnList"></div>
+        </div>
+
+        <div class="m-section" id="noteSection">
+            <div class="m-section-title">備註</div>
+            <div class="d-flex flex-wrap gap-2" id="noteChips"></div>
+        </div>
+
+        <div class="m-section">
+            <label class="m-section-title" for="customerNote">想跟店家說的話（最多 @MobileOrderLimits.MaxCustomerNoteLength 字）</label>
+            <input type="text" class="form-control form-control-lg" id="customerNote" maxlength="@MobileOrderLimits.MaxCustomerNoteLength" autocomplete="off" />
+        </div>
+
+        <div class="text-danger mt-2" id="sheetError" role="alert" hidden></div>
+        <button type="button" class="btn btn-primary w-100 mt-3 m-submit" id="sheetAdd">加入點單</button>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+    (function () {
+        'use strict';
+        // 菜單資料只用來顯示；送出時只帶代號與份數，品名與價格由伺服器重算
+        var CATEGORIES = @Json.Serialize(Model.Categories);
+        var ADDONS = @Json.Serialize(Model.AddOns);
+        var QUICK_NOTES = @Json.Serialize(Model.QuickNotes);
+        var CART_KEY = 'mte_m_cart_@Model.BusinessDate';
+        var MAX_QTY = @MobileOrderLimits.MaxQuantity;
+        var MAX_ITEMS = @MobileOrderLimits.MaxItems;
+        var MAX_ADDON_QTY = @OrderLimits.MaxQuantity;
+        var DEFAULT_SPICE = @OrderLimits.DefaultSpiceLevel;
+        var MAX_NOTE_LEN = @MobileOrderLimits.MaxCustomerNoteLength;
+        var MAX_NOTE = @(MobileOrderLimits.MaxKitchenNoteLength - MobileOrderLimits.ReservedPackagingNoteLength);
+
+        var menu = {};      // id -> { id, name, price, supportsAddOns, supportsSpiceLevel, categoryId }
+        CATEGORIES.forEach(function (c) { c.items.forEach(function (i) { i.categoryId = c.id; menu[i.id] = i; }); });
+        var addOnMap = {};
+        ADDONS.forEach(function (a) { addOnMap[a.id] = a; });
+        var noteMap = {};
+        QUICK_NOTES.forEach(function (n) { noteMap[n.id] = n; });
+
+        function notesFor(item) {
+            return QUICK_NOTES.filter(function (n) { return n.categoryId === null || n.categoryId === item.categoryId; });
+        }
+
+        // ── 購物車（localStorage；壞掉或不可用時退回記憶體） ──
+        var cart = [];
+        function loadCart() {
+            try {
+                var raw = JSON.parse(localStorage.getItem(CART_KEY) || '[]');
+                if (!Array.isArray(raw)) { return []; }
+                // 菜單可能在顧客離開期間改過：已下架的品項、加料、備註選項直接丟掉，避免送出才被擋
+                return raw.filter(function (l) { return l && menu[l.menuItemId] && l.quantity >= 1; }).map(function (l) {
+                    var item = menu[l.menuItemId];
+                    var allowed = notesFor(item).map(function (n) { return n.id; });
+                    return {
+                        menuItemId: l.menuItemId,
+                        quantity: Math.min(MAX_QTY, l.quantity),
+                        spice: item.supportsSpiceLevel ? (l.spice || DEFAULT_SPICE) : null,
+                        noteIds: (l.noteIds || []).filter(function (id) { return allowed.indexOf(id) >= 0; }),
+                        customerNote: String(l.customerNote || '').slice(0, MAX_NOTE_LEN),
+                        addOns: item.supportsAddOns ? (l.addOns || []).filter(function (a) { return addOnMap[a.id] && a.qty >= 1; }) : []
+                    };
+                }).slice(0, MAX_ITEMS);
+            } catch (e) { return []; }
+        }
+        function saveCart() {
+            try { localStorage.setItem(CART_KEY, JSON.stringify(cart)); } catch (e) { /* 無痕模式等：只是重新整理後不保留 */ }
+        }
+
+        function sameLine(a, b) {
+            function addOnKey(x) { return x.addOns.map(function (y) { return y.id + ':' + y.qty; }).sort().join(); }
+            return a.menuItemId === b.menuItemId && a.spice === b.spice && a.customerNote === b.customerNote
+                && a.noteIds.slice().sort().join() === b.noteIds.slice().sort().join()
+                && addOnKey(a) === addOnKey(b);
+        }
+
+        function lineUnit(line) {
+            var unit = menu[line.menuItemId].price;
+            line.addOns.forEach(function (a) { unit += addOnMap[a.id].price * a.qty; });
+            return unit;
+        }
+
+        function money(n) { return '$' + Math.round(n); }
+
+        function el(tag, cls, text) {
+            var e = document.createElement(tag);
+            if (cls) { e.className = cls; }
+            if (text !== undefined) { e.textContent = text; }
+            return e;
+        }
+
+        function renderCart() {
+            var box = document.getElementById('cartLines');
+            box.textContent = '';
+            var total = 0, count = 0;
+            cart.forEach(function (line, index) {
+                var item = menu[line.menuItemId];
+                var sum = lineUnit(line) * line.quantity;
+                total += sum; count += line.quantity;
+
+                var row = el('div', 'm-cart-line');
+                var head = el('div', 'd-flex justify-content-between');
+                head.appendChild(el('span', 'fs-5 fw-bold', item.name));
+                head.appendChild(el('span', 'fs-5', money(sum)));
+                row.appendChild(head);
+
+                var meta = [];
+                if (line.spice !== null) { meta.push('辣度 ' + line.spice); }
+                line.addOns.forEach(function (a) { meta.push(addOnMap[a.id].name + ' x' + a.qty); });
+                if (line.noteIds.length) { meta.push(line.noteIds.map(function (id) { return noteMap[id].text; }).join('、')); }
+                if (line.customerNote) { meta.push('備註：' + line.customerNote); }
+                if (meta.length) { row.appendChild(el('div', 'm-cart-meta', meta.join('　'))); }
+
+                var ctl = el('div', 'd-flex justify-content-between align-items-center mt-2');
+                var stepper = el('span', 'm-stepper');
+                var minus = el('button', 'btn btn-outline-primary m-btn', '−'); minus.type = 'button'; minus.setAttribute('aria-label', '減少');
+                var qty = el('span', 'm-qty', String(line.quantity));
+                var plus = el('button', 'btn btn-outline-primary m-btn', '＋'); plus.type = 'button'; plus.setAttribute('aria-label', '增加');
+                minus.addEventListener('click', function () { if (line.quantity > 1) { line.quantity--; saveCart(); renderCart(); } });
+                plus.addEventListener('click', function () { if (line.quantity < MAX_QTY) { line.quantity++; saveCart(); renderCart(); } });
+                stepper.append(minus, qty, plus);
+                var del = el('button', 'btn btn-outline-danger m-btn', '刪除'); del.type = 'button';
+                del.addEventListener('click', function () { cart.splice(index, 1); saveCart(); renderCart(); });
+                ctl.append(stepper, del);
+                row.appendChild(ctl);
+                box.appendChild(row);
+            });
+
+            var empty = cart.length === 0;
+            document.getElementById('cartEmpty').hidden = !empty;
+            document.getElementById('cartTotalRow').hidden = empty;
+            document.getElementById('cartTotal').textContent = money(total);
+            document.getElementById('barCount').textContent = String(count);
+            document.getElementById('barTotal').textContent = money(total);
+            document.getElementById('cartBar').hidden = empty;
+            refreshSubmit();
+        }
+
+        function refreshSubmit() {
+            var channelChosen = !!document.querySelector('input[name="Channel"]:checked');
+            document.getElementById('submitBtn').disabled = cart.length === 0 || !channelChosen;
+        }
+        document.querySelectorAll('input[name="Channel"]').forEach(function (r) { r.addEventListener('change', refreshSubmit); });
+
+        // ── 客製化面板 ──
+        var sheet = document.getElementById('sheet');
+        var draft = null;   // 正在編輯的一列
+
+        function openSheet(itemId) {
+            var item = menu[itemId];
+            draft = { menuItemId: item.id, quantity: 1, spice: item.supportsSpiceLevel ? DEFAULT_SPICE : null, noteIds: [], customerNote: '', addOns: [] };
+            document.getElementById('sheetTitle').textContent = item.name;
+            document.getElementById('sheetPrice').textContent = money(item.price);
+            document.getElementById('customerNote').value = '';
+            document.getElementById('sheetError').hidden = true;
+            document.getElementById('spiceSection').hidden = !item.supportsSpiceLevel;
+            document.getElementById('addOnSection').hidden = !(item.supportsAddOns && ADDONS.length > 0);
+            document.getElementById('noteSection').hidden = notesFor(item).length === 0;
+            renderSheet();
+            sheet.hidden = false;
+            document.body.style.overflow = 'hidden';
+        }
+        function closeSheet() { sheet.hidden = true; document.body.style.overflow = ''; draft = null; }
+
+        function renderSheet() {
+            var item = menu[draft.menuItemId];
+            document.getElementById('qtyValue').textContent = String(draft.quantity);
+            document.querySelectorAll('#spiceSection [data-spice]').forEach(function (b) {
+                var on = Number(b.dataset.spice) === draft.spice;
+                b.classList.toggle('btn-danger', on);
+                b.classList.toggle('btn-outline-danger', !on);
+            });
+
+            var addOnBox = document.getElementById('addOnList');
+            addOnBox.textContent = '';
+            if (item.supportsAddOns) {
+                ADDONS.forEach(function (a) {
+                    var picked = draft.addOns.filter(function (x) { return x.id === a.id; })[0];
+                    var row = el('div', 'm-addon-row');
+                    var label = el('label');
+                    var cb = el('input'); cb.type = 'checkbox'; cb.checked = !!picked;
+                    cb.addEventListener('change', function () {
+                        draft.addOns = draft.addOns.filter(function (x) { return x.id !== a.id; });
+                        if (cb.checked) { draft.addOns.push({ id: a.id, qty: 1 }); }
+                        renderSheet();
+                    });
+                    label.append(cb, document.createTextNode(a.name + ' +' + money(a.price)));
+                    row.appendChild(label);
+                    if (picked) {
+                        var st = el('span', 'm-stepper');
+                        var m = el('button', 'btn btn-outline-primary m-btn', '−'); m.type = 'button';
+                        var q = el('span', 'm-qty', String(picked.qty));
+                        var p = el('button', 'btn btn-outline-primary m-btn', '＋'); p.type = 'button';
+                        m.addEventListener('click', function () { if (picked.qty > 1) { picked.qty--; renderSheet(); } });
+                        p.addEventListener('click', function () { if (picked.qty < MAX_ADDON_QTY) { picked.qty++; renderSheet(); } });
+                        st.append(m, q, p);
+                        row.appendChild(st);
+                    }
+                    addOnBox.appendChild(row);
+                });
+            }
+
+            var chips = document.getElementById('noteChips');
+            chips.textContent = '';
+            notesFor(item).forEach(function (n) {
+                var on = draft.noteIds.indexOf(n.id) >= 0;
+                var b = el('button', 'btn m-chip ' + (on ? 'btn-primary' : 'btn-outline-primary'), n.text);
+                b.type = 'button';
+                b.setAttribute('aria-pressed', on ? 'true' : 'false');
+                b.addEventListener('click', function () {
+                    var i = draft.noteIds.indexOf(n.id);
+                    if (i >= 0) { draft.noteIds.splice(i, 1); } else { draft.noteIds.push(n.id); }
+                    renderSheet();
+                });
+                chips.appendChild(b);
+            });
+        }
+
+        // 與伺服器相同的備註長度檢查（快選以「、」連接 + 「；顧客備註：」+ 顧客備註 + 預留「；打包」3 字 ≤ 100），
+        // 在前端先擋可以立刻提示；伺服器仍會再驗一次
+        function noteTooLong(d, customerNote) {
+            var item = menu[d.menuItemId];
+            var texts = notesFor(item).filter(function (n) { return d.noteIds.indexOf(n.id) >= 0; }).map(function (n) { return n.text; });
+            var len = texts.join('、').length + (customerNote ? ('；顧客備註：' + customerNote).length : 0);
+            return len > MAX_NOTE;
+        }
+
+        document.querySelectorAll('[data-add]').forEach(function (b) {
+            b.addEventListener('click', function () { openSheet(Number(b.dataset.add)); });
+        });
+        document.getElementById('sheetClose').addEventListener('click', closeSheet);
+        sheet.addEventListener('click', function (e) { if (e.target === sheet) { closeSheet(); } });
+        document.getElementById('qtyMinus').addEventListener('click', function () { if (draft.quantity > 1) { draft.quantity--; renderSheet(); } });
+        document.getElementById('qtyPlus').addEventListener('click', function () { if (draft.quantity < MAX_QTY) { draft.quantity++; renderSheet(); } });
+        document.querySelectorAll('#spiceSection [data-spice]').forEach(function (b) {
+            b.addEventListener('click', function () { draft.spice = Number(b.dataset.spice); renderSheet(); });
+        });
+        document.getElementById('sheetAdd').addEventListener('click', function () {
+            var err = document.getElementById('sheetError');
+            draft.customerNote = document.getElementById('customerNote').value.trim();
+            if (noteTooLong(draft, draft.customerNote)) {
+                err.textContent = '備註太長，請少選幾個';
+                err.hidden = false;
+                return;
+            }
+            var existing = cart.filter(function (l) { return sameLine(l, draft); })[0];
+            if (existing) {
+                existing.quantity = Math.min(MAX_QTY, existing.quantity + draft.quantity);
+            } else {
+                if (cart.length >= MAX_ITEMS) {
+                    err.textContent = '一張點單最多 ' + MAX_ITEMS + ' 項，請先送出再點，或洽櫃台';
+                    err.hidden = false;
+                    return;
+                }
+                cart.push(draft);
+            }
+            saveCart();
+            closeSheet();
+            renderCart();
+        });
+
+        // ── 送出：把購物車轉成 Items[i].xxx 欄位（比照員工點餐頁），不帶任何價格 ──
+        document.getElementById('submitForm').addEventListener('submit', function (e) {
+            if (cart.length === 0 || !document.querySelector('input[name="Channel"]:checked')) { e.preventDefault(); return; }
+            var box = document.getElementById('hiddenFields');
+            box.textContent = '';
+            function add(name, value) {
+                var i = document.createElement('input');
+                i.type = 'hidden'; i.name = name; i.value = value;
+                box.appendChild(i);
+            }
+            cart.forEach(function (l, i) {
+                var p = 'Items[' + i + '].';
+                add(p + 'MenuItemId', l.menuItemId);
+                add(p + 'Quantity', l.quantity);
+                if (l.spice !== null) { add(p + 'SpiceLevel', l.spice); }
+                l.noteIds.forEach(function (id, j) { add(p + 'QuickNoteIds[' + j + ']', id); });
+                if (l.customerNote) { add(p + 'CustomerNote', l.customerNote); }
+                l.addOns.forEach(function (a, j) {
+                    add(p + 'AddOns[' + j + '].AddOnId', a.id);
+                    add(p + 'AddOns[' + j + '].Quantity', a.qty);
+                });
+            });
+            // 防連點重複送出（伺服器端另有 3 張上限）；表單送出後才停用按鈕，否則停用的按鈕可能讓表單不被送出
+            setTimeout(function () { document.getElementById('submitBtn').disabled = true; }, 0);
+        });
+
+        cart = loadCart();
+        saveCart();
+        renderCart();
+        var errBox = document.getElementById('mError');
+        if (errBox) { errBox.scrollIntoView(); }
+    })();
+    </script>
+}

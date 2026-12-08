@@ -1,0 +1,82 @@
+@model ManTingEats.Controllers.MobileOrderAdminViewModel
+@using ManTingEats.Services
+@{
+    ViewData["Title"] = "手機點餐";
+}
+
+<div class="no-print">
+<div class="page-header d-flex justify-content-between align-items-center">
+    <div class="d-flex align-items-center gap-2">
+        <h1 class="mb-0">手機點餐</h1>
+        <partial name="_PageHelpToggle" />
+    </div>
+</div>
+@await Html.PartialAsync("_PageHelp", new[]
+{
+    "QR Code 隨時可以在這頁<strong>補印</strong>，不必換金鑰。QR 每桌貼一張，櫃台也放一張（同一張 QR，不用分桌）。",
+    "<strong>換金鑰</strong>只在懷疑 QR 外流、被惡作劇時使用；換了之後舊 QR 立即失效，店內所有 QR 都要重印。",
+    "開店時按<strong>開始受理</strong>，到隔天 06:00 自動停止；太忙或打烊可按<strong>停止受理</strong>，之後可再開始。沒開始受理時，顧客會看到暫不受理。",
+    "還沒產生金鑰前，手機點餐不會受理；第一次請先按<strong>產生金鑰</strong>。"
+})
+
+<div class="card mb-3">
+    <div class="card-body">
+        <dl class="row mb-0">
+            <dt class="col-sm-3">目前狀態</dt>
+            <dd class="col-sm-9">
+                @if (!Model.HasKey)
+                {
+                    <span class="badge bg-secondary">未受理</span>
+                    <span class="text-muted ms-2">尚未產生金鑰</span>
+                }
+                else if (Model.IsAccepting)
+                {
+                    <span class="badge bg-success">受理中</span>
+                    <span class="text-muted ms-2">到 @Model.OpenUntilTaipei!.Value.ToString("MM/dd HH:mm") 自動停止</span>
+                }
+                else
+                {
+                    <span class="badge bg-secondary">未開始受理</span>
+                }
+            </dd>
+            <dt class="col-sm-3">金鑰版本</dt>
+            <dd class="col-sm-9">@(Model.HasKey ? Model.KeyVersion.ToString() : "尚未產生")</dd>
+        </dl>
+    </div>
+</div>
+
+@if (Model.KeyUnavailable)
+{
+    <div class="alert alert-warning">無法顯示 QR，請按「更換金鑰並顯示 QR」重新產生。</div>
+}
+</div>
+
+@if (Model.Svg is not null)
+{
+    <partial name="_QrCard" model="@(new ManTingEats.Controllers.MobileOrderKeyViewModel(Model.Url!, Model.Svg, Model.KeyVersion))" />
+}
+
+<div class="no-print mt-3 d-flex flex-wrap gap-2">
+    @if (Model.Svg is not null)
+    {
+        <button type="button" class="btn btn-primary btn-lg" onclick="window.print()">列印 QR</button>
+    }
+    <form asp-action="RotateKey" method="post" onsubmit="return confirm('換了之後店內所有 QR 都要重印，確定要更換？')">
+        <button type="submit" class="btn @(Model.HasKey ? "btn-outline-secondary" : "btn-primary") btn-lg">@(Model.HasKey ? "更換金鑰並顯示 QR" : "產生金鑰")</button>
+    </form>
+    @if (Model.HasKey)
+    {
+        if (Model.IsAccepting)
+        {
+            <form asp-action="StopAccepting" method="post" onsubmit="return confirm('停止受理手機點餐？顧客會看到暫不受理，之後可再按開始受理。');">
+                <button type="submit" class="btn btn-outline-danger btn-lg">停止受理</button>
+            </form>
+        }
+        else
+        {
+            <form asp-action="StartAccepting" method="post">
+                <button type="submit" class="btn btn-success btn-lg">開始受理</button>
+            </form>
+        }
+    }
+</div>

@@ -91,6 +91,8 @@ cd /opt/mantingeats && docker compose -f docker-compose.prod.yml ps && ls -lht b
 
    每個營業日的 CreatedAt（UTC）範圍應落在「前一天 22:00 到當天 21:59」（即台北時間 06:00～隔天 05:59），超出範圍表示回填有誤。
 
+   **金鑰 volume 必須保留**：DataProtection 金鑰存在 `/app/keys` volume，部署、重建容器時不可刪除。遺失的後果：所有人被登出；v44 手機點餐的 QR 無法顯示（只要在「手機點餐」頁按「換金鑰」並重印即可）。
+
    **v43.3 Migration 中途失敗**：MySQL 的 DDL 會自動提交，Migration 的 Up 不是原子操作；若中途失敗，容器重啟會一直卡在「Duplicate column」。處理：還原部署前的備份；或手動執行 `ALTER TABLE Orders DROP COLUMN BusinessDate, DROP COLUMN Version;`（若唯一索引已建立，先 `DROP INDEX` 該索引），再重啟網站。
 
 ---
@@ -164,6 +166,15 @@ docker rm -fv restore-test && rm -f /tmp/a.txt /tmp/b.txt
 - [ ] 異地備份：每日備份檔另存一份到 Vultr 以外的地方
 - [ ] 每年 12 月底前更新隔年政府日曆（`Data/Holidays/{year}.json`），步驟見 `scripts/dev-data/convert-gov-calendar.md`；12/1 起若未更新首頁會提醒
 - [ ] 隱私權政策聯絡電話、信箱（`Views/Home/Privacy.cshtml` 頂端常數）
+
+### 手機點餐上線檢查清單（草稿，v44.3 完成）
+
+- [ ] 部署 v44.1～v44.3
+- [ ] Cloudflare 改橘雲，並確認日誌為真實 IP（否則 IP 限制與封鎖會變全店共用）
+- [ ] 執行 `/security-review`
+- [ ] 本機與店內實測：iPhone Safari、Android Chrome、兩台 iPad 同時確認
+- [ ] 店長在「手機點餐」頁產生金鑰
+- [ ] 列印 QR（每桌一張＋櫃台一張）
 
 ## 八、重要日期與帳號
 

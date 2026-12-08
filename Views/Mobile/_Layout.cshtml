@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <title>@ViewData["Title"] - ManTingEats</title>
+    <link rel="icon" href="~/favicon.ico" sizes="48x48" asp-append-version="true" />
+    <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+    @* 顧客用大字（18px 起）；不放員工選單，避免顧客誤入後台連結 *@
+    <style>
+        body { font-size: 1.125rem; }
+        .mobile-wrap { max-width: 640px; margin: 0 auto; padding: 1rem; }
+    </style>
+</head>
+<body>
+    <main class="mobile-wrap" role="main">
+        @RenderBody()
+    </main>
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

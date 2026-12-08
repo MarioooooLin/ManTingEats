@@ -5,6 +5,7 @@ using ManTingEats.Models.Entities;
 using ManTingEats.Services;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
@@ -45,6 +46,15 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 
 builder.Services.AddScoped<IPasswordHasher<Employee>, PasswordHasher<Employee>>();
 builder.Services.AddMemoryCache();
+builder.Services.AddScoped<MobileOrderSettings>();
+builder.Services.AddScoped<MobileOrderBuilder>();
+// 店員開單與手機點單確認轉單共用的建單與品項驗證（v44.1）
+builder.Services.AddScoped<OrderItemFactory>();
+builder.Services.AddScoped<OrderCreator>();
+builder.Services.AddScoped<MobileOrderConfirmer>();
+// 手機 cookie 驗票與到期判斷用可注入的時鐘，測試才能固定時間
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<MobileDevice>();
 
 // 正式環境的登入與防偽 Cookie 一律加 Secure（v37）：不依賴代理轉送的協定判斷，萬一設定出錯也不會以 HTTP 傳送；
 // 本機開發走 http://localhost，維持跟著請求走，否則無法登入
@@ -73,7 +83,12 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
             }
         };
     });
-builder.Services.AddAuthorization();
+// 全站預設需登入（v44.1）：顧客手機點餐開始有匿名頁面，改成「沒標 [AllowAnonymous] 就要登入」，
+// 避免日後新增 Controller／action 忘了加 [Authorize] 而外洩。匿名白名單見 AccountPermissionTests。
+builder.Services.AddAuthorization(options =>
+{
+    options.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();
+});
 builder.Services.AddSecurityHeaders();
 
 // 不送出 Server: Kestrel 標頭（v36）：避免對外透露伺服器軟體，減少被針對特定版本弱點掃描的線索
@@ -156,7 +171,9 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
-app.MapStaticAssets();
+// FallbackPolicy 會套用到所有沒有授權中繼資料的端點，MapStaticAssets 是端點路由，需明確匿名，
+// 否則未登入時登入頁的 CSS／JS 也會被擋（轉址到登入頁）。
+app.MapStaticAssets().AllowAnonymous();
 
 app.MapControllerRoute(
     name: "default",

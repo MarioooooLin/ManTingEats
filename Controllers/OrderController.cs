@@ -17,11 +17,15 @@ public sealed class OrderController : Controller
 {
     private readonly AppDbContext _db;
     private readonly ILogger<OrderController> _logger;
+    private readonly OrderItemFactory _orderItemFactory;
+    private readonly OrderCreator _orderCreator;
 
-    public OrderController(AppDbContext db, ILogger<OrderController> logger)
+    public OrderController(AppDbContext db, ILogger<OrderController> logger, OrderItemFactory orderItemFactory, OrderCreator orderCreator)
     {
         _db = db;
         _logger = logger;
+        _orderItemFactory = orderItemFactory;
+        _orderCreator = orderCreator;
     }
 
     private int CurrentEmployeeId => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
@@ -229,49 +233,15 @@ public sealed class OrderController : Controller
             }
         }
 
-        // 取號與存檔之間，另一台裝置可能搶先拿走同一個單號；資料庫的 (營業日, 單號) 唯一限制會擋下，
-        // 這裡重取單號重試，最多 3 次（v43.3）
-        const int maxAttempts = 3;
-        for (var attempt = 1; attempt <= maxAttempts; attempt++)
+        // 取號與撞號重試（v43.3）移到 OrderCreator，與手機點單確認轉單共用（v44.1）
+        var order = await _orderCreator.CreateAsync(command.Channel, tableNumber, CurrentEmployeeId, submittedAt: null);
+        if (order is not null)
         {
-            var order = new Order
-            {
-                Channel = command.Channel,
-                TableNumber = command.Channel == OrderChannel.DineIn ? tableNumber : null,
-                Status = OrderStatus.Open,
-                TotalAmount = 0,
-                BusinessDate = TaipeiTime.BusinessToday,
-                DailyNumber = await GetNextDailyNumberAsync(),
-                CreatedByEmployeeId = CurrentEmployeeId
-            };
-            _db.Orders.Add(order);
-            try
-            {
-                await _db.SaveChangesAsync();
-                return RedirectToAction(nameof(Details), new { id = order.Id });
-            }
-            catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException)
-            {
-                // 失敗的訂單要從 context 移除，否則下一輪存檔會再送出舊單號
-                _db.Entry(order).State = EntityState.Detached;
-                _logger.LogWarning(ex, "開單單號 #{DailyNumber} 已被其他裝置使用，第 {Attempt}/{Max} 次嘗試失敗",
-                    order.DailyNumber, attempt, maxAttempts);
-            }
+            return RedirectToAction(nameof(Details), new { id = order.Id });
         }
 
         TempData["Error"] = "開單失敗，請再按一次。";
         return RedirectToAction(nameof(Index));
-    }
-
-    /// <summary>以營業日（06:00 切換，v9）計算本營業日下一個流水號；跨午夜營業時單號不會歸零。</summary>
-    private async Task<int> GetNextDailyNumberAsync()
-    {
-        var maxDailyNumber = await _db.Orders
-            .Where(o => o.BusinessDate == TaipeiTime.BusinessToday)
-            .Select(o => (int?)o.DailyNumber)
-            .MaxAsync();
-
-        return (maxDailyNumber ?? 0) + 1;
     }
 
     public async Task<IActionResult> Details(int id)
@@ -458,7 +428,7 @@ public sealed class OrderController : Controller
         var newItems = new List<OrderItem>();
         foreach (var itemCommand in command.Items)
         {
-            var (newItem, error) = await BuildOrderItemAsync(itemCommand);
+            var (newItem, error) = await _orderItemFactory.BuildAsync(itemCommand);
             if (newItem is null)
             {
                 TempData["Error"] = error;
@@ -479,50 +449,6 @@ public sealed class OrderController : Controller
         }
 
         return (null, newItems);
-    }
-
-    /// <summary>依點餐內容建立一筆品項（含加料），只建物件不存檔；品項下架或加料停用時回傳錯誤訊息。</summary>
-    private async Task<(OrderItem? Item, string? Error)> BuildOrderItemAsync(AddOrderItemCommand command)
-    {
-        var menuItem = await _db.MenuItems.SingleOrDefaultAsync(m => m.Id == command.MenuItemId && m.IsActive);
-        if (menuItem is null)
-        {
-            return (null, "品項不存在或已下架，請重新選擇。");
-        }
-
-        // 客製化品項也可點多份（v10）：辣度、加料、備註套用到每一份，加料數量為每份的量
-        var newItem = new OrderItem
-        {
-            MenuItemId = menuItem.Id,
-            UnitPrice = menuItem.Price,
-            Quantity = command.Quantity,
-            Note = TextInput.Clean(command.Note),
-            SpiceLevel = menuItem.SupportsSpiceLevel ? (command.SpiceLevel ?? OrderLimits.DefaultSpiceLevel) : null
-        };
-
-        if (menuItem.SupportsAddOns && command.AddOns is { Count: > 0 })
-        {
-            var addOnIds = command.AddOns.Select(a => a.AddOnId).Distinct().ToList();
-            var activeAddOns = await _db.AddOns.Where(a => addOnIds.Contains(a.Id) && a.IsActive).ToListAsync();
-            if (activeAddOns.Count != addOnIds.Count)
-            {
-                return (null, $"{menuItem.Name} 的部分加料已下架，請重新選擇。");
-            }
-
-            foreach (var selection in command.AddOns)
-            {
-                var addOn = activeAddOns.Single(a => a.Id == selection.AddOnId);
-                newItem.AddOns.Add(new OrderItemAddOn
-                {
-                    AddOnId = addOn.Id,
-                    AddOnName = addOn.Name,
-                    UnitPrice = addOn.Price,
-                    Quantity = selection.Quantity
-                });
-            }
-        }
-
-        return (newItem, null);
     }
 
     [HttpPost]

@@ -1188,3 +1188,22 @@ tr.row-link > td {
     height: 48px;
   }
 }
+
+/* 手機點單（v44.1）：全站提醒條與佇列按鈕，觸控目標 44px 以上 */
+.mobile-order-alert {
+  min-height: 48px;
+  color: #664d03;
+}
+
+.mobile-order-alert-flash {
+  animation: mobile-order-flash 1s ease-in-out 5;
+}
+
+@keyframes mobile-order-flash {
+  0%, 100% { background-color: var(--bs-warning-bg-subtle); }
+  50% { background-color: #ffc107; }
+}
+
+.mobile-queue-btn {
+  min-height: 44px;
+}

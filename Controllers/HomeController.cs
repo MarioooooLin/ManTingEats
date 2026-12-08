@@ -76,11 +76,14 @@ public class HomeController : Controller
         });
     }
 
+    [AllowAnonymous]
     public IActionResult Privacy()
     {
         return View();
     }
 
+    // 錯誤頁（UseExceptionHandler 重新執行）未登入時也要能顯示
+    [AllowAnonymous]
     [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
     public IActionResult Error()
     {

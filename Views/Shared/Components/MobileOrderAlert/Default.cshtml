@@ -1,0 +1,43 @@
+@model int
+@* 全站手機點單提醒（v44.1）：容器一律輸出，沒有待確認時隱藏；輪詢發現張數增加時加 flash class 吸引注意。
+   不提供關閉按鈕，處理完（確認或刪除）才會消失，避免關掉後漏單 *@
+<a asp-controller="Order" asp-action="Index" asp-fragment="mobile-queue" id="mobileOrderAlert"
+   class="alert alert-warning mobile-order-alert d-flex align-items-center gap-2 text-decoration-none fw-bold@(Model > 0 ? "" : " d-none")"
+   role="alert" data-count="@Model" data-count-url="@Url.Action("Count", "MobileQueue")">
+    <span>📱 手機點單 <span id="mobileOrderAlertCount">@Model</span> 張待確認</span>
+    <span class="small fw-normal">點此處理</span>
+</a>
+<script>
+    (function () {
+        var alertBox = document.getElementById('mobileOrderAlert');
+        var countText = document.getElementById('mobileOrderAlertCount');
+        var url = alertBox.getAttribute('data-count-url');
+        var last = parseInt(alertBox.getAttribute('data-count'), 10) || 0;
+        function poll() {
+            fetch(url, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+                .then(function (r) { return r.ok ? r.json() : null; })
+                .then(function (data) {
+                    if (!data) return;
+                    var count = Number(data.count) || 0;
+                    // 只用 textContent 寫入，不把任何字串當 HTML
+                    countText.textContent = String(count);
+                    alertBox.classList.toggle('d-none', count === 0);
+                    if (count > last) {
+                        // 重新觸發動畫：先移除，強制重排後再加回
+                        alertBox.classList.remove('mobile-order-alert-flash');
+                        void alertBox.offsetWidth;
+                        alertBox.classList.add('mobile-order-alert-flash');
+                    }
+                    // 點餐頁（Order/Index）的佇列是伺服器端繪製一次，張數增減時整頁重載才看得到新單／消失的單。
+                    // 只有該頁有 #mobile-queue 且沒有開啟中的 modal 才重載；Order/Details 有本次點餐購物車，絕不自動重載
+                    if (count !== last && document.getElementById('mobile-queue') && !document.querySelector('.modal.show')) {
+                        location.reload();
+                        return;
+                    }
+                    last = count;
+                })
+                .catch(function () { /* 網路暫時不通就等下一輪，不打擾店員 */ });
+        }
+        setInterval(poll, 10000);
+    })();
+</script>

@@ -38,6 +38,10 @@ public sealed class Order
     public Employee? CreatedByEmployee { get; set; }
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    /// <summary>顧客手機送出點單的時間（v44.1，UTC）；櫃台直接開的單為 null。尖峰統計以此優先、無則用 CreatedAt。</summary>
+    public DateTime? SubmittedAt { get; set; }
+
     public DateTime? CompletedAt { get; set; }
 
     public string? VoidReason { get; set; }

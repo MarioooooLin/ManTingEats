@@ -1,0 +1,156 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using ManTingEats.Data;
+using ManTingEats.Models.Commands;
+using ManTingEats.Models.Entities;
+using ManTingEats.Models.Enums;
+using Microsoft.EntityFrameworkCore;
+
+namespace ManTingEats.Services;
+
+/// <summary>
+/// 把顧客送出的內容驗證並組成待確認點單（v44.1）。顧客端的一切輸入都不可信：
+/// 品名、單價、加料價一律由伺服器依目前菜單重算，並存成送出當下的快照；只回傳尚未存檔的實體，由呼叫端存檔（需要處理取件代碼衝突重試）。
+/// </summary>
+public sealed class MobileOrderBuilder(AppDbContext db)
+{
+    public const string TooManyForDeviceMessage = "已有 3 張點單等待確認，請稍候或洽櫃台";
+    public const string StoreBusyMessage = "目前點單較多，請到櫃台點餐";
+    public const string MenuChangedMessage = "菜單已更新，有品項已下架，請重新整理頁面後再點";
+    public const string NoteTooLongMessage = "備註太長，請少選幾個";
+    public const string AmountTooHighMessage = "金額超過上限，請洽櫃台";
+    public const string AddOnQuantityMessage = "加料數量不正確，請重新選擇";
+
+    public async Task<(MobileOrder? Order, string? Error)> BuildAsync(
+        MobileSubmitCommand cmd, string deviceHash, string? ip, int keyVersion, DateTime utcNow)
+    {
+        if (!Enum.IsDefined(cmd.Channel)) return (null, "請選擇內用或外帶");
+        if (cmd.Items is null || cmd.Items.Count == 0) return (null, "請先選擇品項");
+        if (cmd.Items.Count > MobileOrderLimits.MaxItems) return (null, $"一張點單最多 {MobileOrderLimits.MaxItems} 項，請分開送出或洽櫃台");
+        if (cmd.Items.Any(i => i is null || i.Quantity < 1 || i.Quantity > MobileOrderLimits.MaxQuantity))
+            return (null, $"每項份數需介於 1 到 {MobileOrderLimits.MaxQuantity}");
+
+        // 待確認上限只算「未逾時」的：逾時單即使尚未被清理，也不該卡住顧客
+        var pending = db.MobileOrders.Where(o => o.Status == MobileOrderStatus.Pending && o.ExpiresAt > utcNow);
+        if (await pending.CountAsync(o => o.DeviceHash == deviceHash) >= MobileOrderLimits.MaxPendingPerDevice)
+            return (null, TooManyForDeviceMessage);
+        if (await pending.CountAsync() >= MobileOrderLimits.MaxPendingTotal)
+            return (null, StoreBusyMessage);
+
+        var itemIds = cmd.Items.Select(i => i.MenuItemId).Distinct().ToList();
+        // 分類停用時，底下品項也視同下架
+        var menuItems = await db.MenuItems.AsNoTracking()
+            .Where(m => itemIds.Contains(m.Id) && m.IsActive && m.Category.IsActive)
+            .ToDictionaryAsync(m => m.Id);
+        if (menuItems.Count != itemIds.Count) return (null, MenuChangedMessage);
+
+        var addOnIds = cmd.Items.SelectMany(i => i.AddOns ?? []).Select(a => a.AddOnId).Distinct().ToList();
+        var addOns = await db.AddOns.AsNoTracking()
+            .Where(a => addOnIds.Contains(a.Id) && a.IsActive)
+            .ToDictionaryAsync(a => a.Id);
+
+        var noteIds = cmd.Items.SelectMany(i => i.QuickNoteIds ?? []).Distinct().ToList();
+        var quickNotes = await db.QuickNotes.AsNoTracking()
+            .Where(q => noteIds.Contains(q.Id))
+            .ToDictionaryAsync(q => q.Id);
+
+        var order = new MobileOrder
+        {
+            Channel = cmd.Channel,
+            Status = MobileOrderStatus.Pending,
+            SubmittedAt = utcNow,
+            ExpiresAt = utcNow + (cmd.Channel == OrderChannel.Takeout ? MobileOrderLimits.TakeoutTimeout : MobileOrderLimits.DineInTimeout),
+            BusinessDate = TaipeiTime.BusinessDateOfUtc(utcNow),
+            DeviceHash = deviceHash,
+            IpAddress = ip,
+            KeyVersion = keyVersion,
+        };
+
+        foreach (var line in cmd.Items)
+        {
+            var menu = menuItems[line.MenuItemId];
+
+            int? spice = null;
+            if (menu.SupportsSpiceLevel)
+            {
+                spice = line.SpiceLevel ?? OrderLimits.DefaultSpiceLevel;
+                if (spice < OrderLimits.MinSpiceLevel || spice > OrderLimits.MaxSpiceLevel)
+                    return (null, "辣度不正確，請重新選擇");
+            }
+            else if (line.SpiceLevel is not null)
+            {
+                return (null, MenuChangedMessage);
+            }
+
+            var item = new MobileOrderItem
+            {
+                MenuItemId = menu.Id,
+                MenuItemName = menu.Name,
+                UnitPrice = menu.Price,
+                Quantity = line.Quantity,
+                SpiceLevel = spice,
+            };
+
+            // 同一加料重複送出時合併數量，避免出單上同一加料出現兩行
+            // 匿名輸入：先逐筆檢查範圍（與 AddOnSelectionCommand 一致），再用 long 加總，避免大數值相加溢位變成 500
+            var rawAddOns = line.AddOns ?? [];
+            if (rawAddOns.Any(a => a is null || a.Quantity < 1 || a.Quantity > OrderLimits.MaxQuantity))
+                return (null, AddOnQuantityMessage);
+            var selections = rawAddOns.GroupBy(a => a.AddOnId)
+                .Select(g => (Id: g.Key, Quantity: g.Sum(a => (long)a.Quantity))).ToList();
+            if (selections.Count > 0 && !menu.SupportsAddOns) return (null, MenuChangedMessage);
+            foreach (var (id, qty) in selections)
+            {
+                if (qty > OrderLimits.MaxQuantity) return (null, AddOnQuantityMessage);
+                if (!addOns.TryGetValue(id, out var addOn)) return (null, MenuChangedMessage);
+                item.AddOns.Add(new MobileOrderItemAddOn { AddOnId = addOn.Id, AddOnName = addOn.Name, UnitPrice = addOn.Price, Quantity = (int)qty });
+            }
+
+            // 快選必須是店長設定、且適用該品項分類（或共用）的備註
+            var chosen = new List<QuickNote>();
+            foreach (var id in (line.QuickNoteIds ?? []).Distinct())
+            {
+                if (!quickNotes.TryGetValue(id, out var note) || (note.CategoryId is not null && note.CategoryId != menu.CategoryId))
+                    return (null, "備註選項已更新，請重新整理頁面後再點");
+                chosen.Add(note);
+            }
+            chosen = chosen.OrderBy(n => n.SortOrder).ThenBy(n => n.Id).ToList();
+            item.QuickNotes = chosen.Count == 0 ? null : string.Join("、", chosen.Select(n => n.Text));
+
+            // 換行等控制字元會讓出單排版錯亂，換成空白；
+            // Unicode 格式字元（Cf：由右至左覆寫 U+202E、隔離 U+2066–2069、零寬 U+200B–200F、BOM U+FEFF 等）看不見，
+            // 卻能讓 iPad 上的備註顯示被反轉或偽裝，直接移除。只套用在顧客端，店員輸入沿用 TextInput.Clean 不變
+            var customerNote = TextInput.Clean(line.CustomerNote is null
+                ? null
+                : string.Concat(line.CustomerNote
+                    .Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.Format)
+                    .Select(c => char.IsControl(c) ? ' ' : c)));
+            if (customerNote is { Length: > MobileOrderLimits.MaxCustomerNoteLength })
+                return (null, $"備註最多 {MobileOrderLimits.MaxCustomerNoteLength} 字");
+            item.CustomerNote = customerNote;
+
+            // 店員確認後這兩段會組成出單備註（OrderItem.Note ≤ 100）；加點打包時還會加「；打包」，先預留，免得確認時才塞不下
+            var kitchenNote = (item.QuickNotes ?? "") + (customerNote is null ? "" : "；顧客備註：" + customerNote);
+            if (kitchenNote.Length + MobileOrderLimits.ReservedPackagingNoteLength > MobileOrderLimits.MaxKitchenNoteLength)
+                return (null, NoteTooLongMessage);
+
+            order.Items.Add(item);
+        }
+
+        order.TotalAmount = order.Items.Sum(i => (i.UnitPrice + i.AddOns.Sum(a => a.UnitPrice * a.Quantity)) * i.Quantity);
+        if (order.TotalAmount > OrderLimits.MaxOrderTotal) return (null, AmountTooHighMessage);
+
+        if (cmd.Channel == OrderChannel.Takeout)
+        {
+            // 唯一索引涵蓋所有狀態，所以已用清單不分狀態
+            var used = (await db.MobileOrders.AsNoTracking()
+                .Where(o => o.BusinessDate == order.BusinessDate && o.PickupCode != null)
+                .Select(o => o.PickupCode!).ToListAsync()).ToHashSet();
+            using var rng = RandomNumberGenerator.Create();
+            order.PickupCode = PickupCode.Next(used, rng);
+            if (order.PickupCode is null) return (null, StoreBusyMessage);
+        }
+
+        return (order, null);
+    }
+}

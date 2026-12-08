@@ -37,6 +37,7 @@ public sealed class AccountPermissionTests : IDisposable
 
     [Theory]
     [InlineData(typeof(OrderController))]
+    [InlineData(typeof(MobileQueueController))]
     [InlineData(typeof(ReservationController))]
     public void StaffControllers_RequireLoginOnly(Type controller)
     {
@@ -44,6 +45,58 @@ public sealed class AccountPermissionTests : IDisposable
 
         Assert.NotNull(attribute);
         Assert.Null(attribute.Roles);
+    }
+
+    // ── 全站預設需登入（v44.1） ─────────────────────────────────
+    // 顧客手機點餐（v44）開始有匿名頁面；為避免日後新增 Controller 忘了加 [Authorize] 而外洩，
+    // 改成預設需登入（Program.cs 的 FallbackPolicy），匿名只能靠 [AllowAnonymous] 且必須列在下面白名單。
+    // 之後新增匿名 action（如 MobileController）時，把它加進這份白名單即可。
+    private static readonly string[] AnonymousWhitelist =
+    {
+        "Account.AccessDenied",
+        "Account.Login",
+        "Home.Error",
+        "Home.Privacy",
+        "Mobile.Index",
+        "Mobile.Cancel",
+        "Mobile.Order",
+        "Mobile.State",
+        "Mobile.Submit",
+    };
+
+    private static IEnumerable<(Type Controller, MethodInfo Action)> AllControllerActions() =>
+        typeof(AccountController).Assembly.GetTypes()
+            .Where(t => typeof(Controller).IsAssignableFrom(t) && !t.IsAbstract)
+            .SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+                .Where(m => !m.IsSpecialName && m.GetCustomAttribute<NonActionAttribute>() == null)
+                .Select(m => (t, m)));
+
+    [Fact]
+    public void Controllers_WithoutAllowAnonymous_RequireAuthentication()
+    {
+        var actions = AllControllerActions().ToList();
+        Assert.NotEmpty(actions);
+
+        // 實際帶 [AllowAnonymous]（Controller 或 action 層級）的 action 必須剛好等於白名單
+        var anonymous = actions
+            .Where(a => a.Controller.GetCustomAttribute<AllowAnonymousAttribute>() != null
+                     || a.Action.GetCustomAttribute<AllowAnonymousAttribute>() != null)
+            .Select(a => a.Controller.Name.Replace("Controller", "") + "." + a.Action.Name)
+            .Distinct()
+            .OrderBy(x => x)
+            .ToList();
+
+        Assert.Equal(AnonymousWhitelist.OrderBy(x => x), anonymous);
+    }
+
+    [Fact]
+    public void Login_IsAnonymous()
+    {
+        // 登入頁本身必須匿名，否則 FallbackPolicy 會造成無限轉址
+        var logins = typeof(AccountController).GetMethods().Where(m => m.Name == "Login").ToList();
+
+        Assert.Equal(2, logins.Count);
+        Assert.All(logins, m => Assert.NotNull(m.GetCustomAttribute<AllowAnonymousAttribute>()));
     }
 
     [Fact]

@@ -4,6 +4,7 @@ using ManTingEats.Models.Entities;
 using ManTingEats.Services;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -30,6 +31,8 @@ public sealed class AccountController : Controller
         _cache = cache;
     }
 
+    // 登入頁必須匿名：全站預設需登入（v44.1），否則未登入者會無限轉址
+    [AllowAnonymous]
     [HttpGet]
     public IActionResult Login(string? returnUrl = null)
     {
@@ -42,6 +45,7 @@ public sealed class AccountController : Controller
         return View();
     }
 
+    [AllowAnonymous]
     [HttpPost]
     [ValidateAntiForgeryToken]
     [EnableRateLimiting(LoginRateLimitPolicy)]
@@ -91,6 +95,7 @@ public sealed class AccountController : Controller
     }
 
     /// <summary>員工進入店長限定功能時的提示頁（Cookie 驗證的 AccessDeniedPath）。</summary>
+    [AllowAnonymous]
     [HttpGet]
     public IActionResult AccessDenied() => View();
 

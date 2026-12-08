@@ -1,0 +1,13 @@
+@model ManTingEats.Controllers.MobileOrderKeyViewModel
+@* QR 列印版面：設定頁與換金鑰結果頁共用。列印時只留 QR 與說明，隱藏導覽列、頁尾與 .no-print *@
+<style media="print">
+    header, footer, .no-print { display: none !important; }
+    .qr-print { border: 0 !important; }
+</style>
+<div class="card qr-print text-center mx-auto" style="max-width: 420px">
+    <div class="card-body">
+        <div style="width: 300px; max-width: 100%; margin: 0 auto">@Html.Raw(Model.Svg)</div>
+        <p class="fs-4 fw-bold mt-3 mb-0">手機點餐，送出後店員確認才成立</p>
+        <p class="small text-muted mt-2 mb-0 text-break user-select-all">@Model.Url</p>
+    </div>
+</div>

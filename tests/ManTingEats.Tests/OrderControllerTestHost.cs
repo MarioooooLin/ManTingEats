@@ -64,7 +64,10 @@ public sealed class OrderControllerTestHost : IDisposable
             User = new ClaimsPrincipal(new ClaimsIdentity(
                 [new Claim(ClaimTypes.NameIdentifier, EmployeeId.ToString())], "Test"))
         };
-        return new OrderController(CreateDbContext(interceptors),NullLogger<OrderController>.Instance)
+        // 共用服務與 controller 用同一個 DbContext，與正式環境 Scoped 注入一致（同一請求同一個 context）
+        var db = CreateDbContext(interceptors);
+        return new OrderController(db, NullLogger<OrderController>.Instance,
+            new OrderItemFactory(db), new OrderCreator(db, NullLogger<OrderCreator>.Instance))
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
             TempData = new TempDataDictionary(httpContext, new NullTempDataProvider()),
