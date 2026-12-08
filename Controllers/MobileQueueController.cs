@@ -31,10 +31,25 @@ public sealed class MobileQueueController(
         return Json(new { count });
     }
 
+    /// <summary>
+    /// 點餐頁佇列區的部分更新（v44.2）：張數變動時前端抓這段 HTML 取代 #mobile-queue，不整頁重載，
+    /// 提示音（只存在頁面記憶體）才不會因新單進來而消失。
+    /// </summary>
+    [HttpGet]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public IActionResult Queue() => ViewComponent("MobileQueue");
+
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> Confirm(int id)
+    public async Task<IActionResult> Confirm(int id) =>
+        AfterConfirm(await confirmer.ConfirmAsync(id, CurrentEmployeeId, time.GetUtcNow().UtcDateTime));
+
+    /// <summary>加點的原單已結帳或作廢時改開新的一張內用單（v44.2）；成功後的導向與自動出單比照一般新單。</summary>
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> ConfirmAsNew(int id) =>
+        AfterConfirm(await confirmer.ConfirmAsNewAsync(id, CurrentEmployeeId, time.GetUtcNow().UtcDateTime));
+
+    private IActionResult AfterConfirm(ConfirmResult result)
     {
-        var result = await confirmer.ConfirmAsync(id, CurrentEmployeeId, time.GetUtcNow().UtcDateTime);
         if (!result.Success)
         {
             TempData["Error"] = result.Error;
@@ -70,6 +85,12 @@ public sealed class MobileQueueController(
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> StartAccepting()
     {
+        // 沒有金鑰時佇列不顯示、按鈕也不存在；擋下偽造的請求，免得店長之後產生金鑰時就已是受理中
+        if (!await settings.HasKeyAsync())
+        {
+            TempData["Error"] = "尚未產生手機點餐金鑰，請店長先到「手機點餐」頁產生。";
+            return RedirectToAction("Index", "Order", null, "mobile-queue");
+        }
         await settings.StartAcceptingAsync(time.GetUtcNow().UtcDateTime);
         TempData["Success"] = "已開始受理手機點餐，到下一個 06:00 自動停止。";
         return RedirectToAction("Index", "Order", null, "mobile-queue");

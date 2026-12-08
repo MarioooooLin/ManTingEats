@@ -211,4 +211,16 @@ public sealed class MobileOrderSettingsTests : IDisposable
         Assert.NotNull(typeof(MobileOrderAdminController).GetMethod("StartAccepting")!.GetCustomAttribute<ValidateAntiForgeryTokenAttribute>());
         Assert.NotNull(typeof(MobileOrderAdminController).GetMethod("StopAccepting")!.GetCustomAttribute<ValidateAntiForgeryTokenAttribute>());
     }
+
+    [Fact]
+    public async Task Admin_StartAccepting_NoKey_NotSaved()
+    {
+        // 畫面在沒有金鑰時不顯示開始受理；偽造的 POST 也不可寫入，免得之後產生金鑰時就直接開放
+        var admin = CreateAdmin();
+        await admin.StartAccepting();
+
+        Assert.NotNull(admin.TempData["Error"]);
+        Assert.Null(admin.TempData["Success"]);
+        Assert.Null(await Create().OpenUntilAsync(DateTime.UtcNow));
+    }
 }

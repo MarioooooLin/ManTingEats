@@ -21,4 +21,13 @@ public sealed class MobileMenuViewModel
 
     /// <summary>送出失敗的訊息；null 表示沒有錯誤。</summary>
     public string? Error { get; init; }
+
+    /// <summary>加點模式（v44.2）的原單；null 為一般點餐。加點一律內用，頁面改顯示「這次要打包帶走」而不是內用／外帶。</summary>
+    public int? AddOnTargetOrderId { get; init; }
+
+    /// <summary>原單單號，加點頁標題顯示「加點到 #N」。</summary>
+    public int? AddOnDailyNumber { get; init; }
+
+    /// <summary>加點頁「回到我的單」要回的狀態頁（手機點單 Id，路由 /m/Order/{id}）；加點路由用的是訂單 Id，兩者不同。</summary>
+    public int? AddOnReturnMobileOrderId { get; init; }
 }

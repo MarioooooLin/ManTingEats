@@ -1,18 +1,176 @@
-@model int
+@model ManTingEats.ViewComponents.MobileOrderAlertViewModel
 @* 全站手機點單提醒（v44.1）：容器一律輸出，沒有待確認時隱藏；輪詢發現張數增加時加 flash class 吸引注意。
-   不提供關閉按鈕，處理完（確認或刪除）才會消失，避免關掉後漏單 *@
+   不提供關閉按鈕，處理完（確認或刪除）才會消失，避免關掉後漏單。
+   v44.2：提示音（Web Audio 合成，不用音檔；開啟狀態只存頁面記憶體）、點餐頁佇列部分更新、卡片倒數 *@
 <a asp-controller="Order" asp-action="Index" asp-fragment="mobile-queue" id="mobileOrderAlert"
-   class="alert alert-warning mobile-order-alert d-flex align-items-center gap-2 text-decoration-none fw-bold@(Model > 0 ? "" : " d-none")"
-   role="alert" data-count="@Model" data-count-url="@Url.Action("Count", "MobileQueue")">
-    <span>📱 手機點單 <span id="mobileOrderAlertCount">@Model</span> 張待確認</span>
+   class="alert alert-warning mobile-order-alert d-flex align-items-center gap-2 text-decoration-none fw-bold@(Model.Count > 0 ? "" : " d-none")"
+   role="alert" data-count="@Model.Count" data-count-url="@Url.Action("Count", "MobileQueue")" data-queue-url="@Url.Action("Queue", "MobileQueue")">
+    <span>📱 手機點單 <span id="mobileOrderAlertCount">@Model.Count</span> 張待確認</span>
     <span class="small fw-normal">點此處理</span>
 </a>
+@* 提示音控制項（v44.2，Ruling 9）：有金鑰才輸出。獨立於上面的連結（按鈕不能放進 <a>）。
+   count=0 且未開啟：低調的「開啟提示音」；count>0 且未開啟：醒目的「🔇 提示音未開啟，點此開啟」；已開啟：「🔔 提示音已開啟」常駐 *@
+@if (Model.HasKey)
+{
+    <div id="mobileOrderSoundBar" class="mb-2">
+        <button type="button" id="mobileOrderSoundBtn"
+                class="alert alert-danger mobile-order-alert w-100 text-start fw-bold border-danger@(Model.Count > 0 ? "" : " d-none")">
+            🔇 提示音未開啟，點此開啟
+        </button>
+        <button type="button" id="mobileOrderSoundBtnQuiet"
+                class="btn btn-outline-secondary btn-sm@(Model.Count > 0 ? " d-none" : "")">開啟提示音</button>
+        <span id="mobileOrderSoundOn" class="small text-muted d-none">🔔 提示音已開啟</span>
+        <span id="mobileOrderSoundError" class="small text-danger ms-2 d-none" role="alert"></span>
+    </div>
+}
 <script>
     (function () {
         var alertBox = document.getElementById('mobileOrderAlert');
         var countText = document.getElementById('mobileOrderAlertCount');
+        // 提示音控制項沒有金鑰時不輸出，這些元素可能是 null
+        var soundBtn = document.getElementById('mobileOrderSoundBtn');
+        var soundBtnQuiet = document.getElementById('mobileOrderSoundBtnQuiet');
+        var soundOnTag = document.getElementById('mobileOrderSoundOn');
+        var soundError = document.getElementById('mobileOrderSoundError');
         var url = alertBox.getAttribute('data-count-url');
+        var queueUrl = alertBox.getAttribute('data-queue-url');
         var last = parseInt(alertBox.getAttribute('data-count'), 10) || 0;
+        // 點餐頁佇列區目前畫面反映的張數；與 last 分開記，modal 開著時沒更新成，關閉後才知道要補做
+        var queueCount = last;
+        var queueLoading = false;
+        var URGENT_MS = 3 * 60 * 1000;     // 與 MobileQueueViewModel.UrgentWithin 一致
+        var REPEAT_MS = 30 * 1000;         // 有待確認的單時，每 30 秒叮一次
+
+        // ---- 提示音：開啟狀態只存在這個頁面的記憶體，重新整理就消失（規格接受，會再顯示 🔇） ----
+        var audioCtx = null;
+        var soundOn = false;
+        var lastDing = 0;
+
+        function ding() {
+            if (!soundOn || !audioCtx) return;
+            if (audioCtx.state === 'running') { playDing(); return; }
+            // iPad 鎖屏或切換 App 後 AudioContext 會變成 suspended／interrupted，播放前先 resume；
+            // 不在使用者操作內的 resume 可能被拒或一直沒有回應，等 1 秒仍非 running 就視為聲音已失效，
+            // 改回 🔇 讓店員重新開啟，不能繼續顯示「已開啟」卻其實不會響
+            var resumed;
+            try { resumed = audioCtx.resume(); } catch (e) { resumed = Promise.reject(e); }
+            Promise.race([resumed, new Promise(function (r) { setTimeout(r, 1000); })])
+                .then(function () { if (audioCtx.state !== 'running') throw new Error('AudioContext 狀態：' + audioCtx.state); })
+                .then(playDing, function (e) {
+                    console.warn('提示音已被系統暫停', e);
+                    soundOn = false;
+                    refreshSoundUi();
+                });
+        }
+
+        function playDing() {
+            if (!soundOn) return;
+            try {
+                var t = audioCtx.currentTime;
+                var gain = audioCtx.createGain();
+                gain.connect(audioCtx.destination);
+                gain.gain.setValueAtTime(0.0001, t);
+                gain.gain.exponentialRampToValueAtTime(0.4, t + 0.02);
+                gain.gain.exponentialRampToValueAtTime(0.0001, t + 1.2);
+                // 基音 + 高八度泛音，聽起來比單純正弦波像鈴聲
+                [880, 1760].forEach(function (freq, i) {
+                    var osc = audioCtx.createOscillator();
+                    var g = audioCtx.createGain();
+                    g.gain.value = i === 0 ? 1 : 0.3;
+                    osc.type = 'sine';
+                    osc.frequency.value = freq;
+                    osc.connect(g);
+                    g.connect(gain);
+                    osc.start(t);
+                    osc.stop(t + 1.3);
+                });
+                lastDing = Date.now();
+            } catch (e) { console.warn('提示音播放失敗', e); }   // 視覺提醒仍在，不打擾店員
+        }
+
+        function refreshSoundUi() {
+            if (!soundBtn) return;   // 沒有金鑰，沒有提示音控制項
+            // 未開啟：有待確認的單顯示醒目按鈕，沒有時顯示低調按鈕；已開啟：只留常駐標示
+            soundBtn.classList.toggle('d-none', last === 0 || soundOn);
+            soundBtnQuiet.classList.toggle('d-none', last > 0 || soundOn);
+            soundOnTag.classList.toggle('d-none', !soundOn);
+        }
+
+        function showSoundError(message) {
+            soundError.textContent = message;
+            soundError.classList.remove('d-none');
+        }
+
+        function enableSound() {
+            soundError.classList.add('d-none');
+            var Ctx = window.AudioContext || window.webkitAudioContext;
+            if (!Ctx) { showSoundError('這個瀏覽器不支援提示音'); return; }
+            try {
+                if (!audioCtx) audioCtx = new Ctx();
+                // 必須在使用者操作內呼叫 resume，iPad Safari 才會放行；成功後才算開啟，失敗保持 🔇
+                audioCtx.resume().then(function () {
+                    if (audioCtx.state !== 'running') throw new Error('AudioContext 狀態：' + audioCtx.state);
+                    soundOn = true;
+                    ding();   // 開啟當下叮一聲，讓店員確認有聲音
+                    refreshSoundUi();
+                }).catch(function (e) {
+                    console.warn('提示音開啟失敗', e);
+                    showSoundError('提示音開啟失敗，請再按一次');
+                });
+            } catch (e) {
+                console.warn('提示音開啟失敗', e);
+                showSoundError('提示音開啟失敗，請再按一次');
+            }
+        }
+        if (soundBtn) {
+            soundBtn.addEventListener('click', enableSound);
+            soundBtnQuiet.addEventListener('click', enableSound);
+        }
+
+        // 有待確認的單就每 30 秒叮一次；新單進來的立即叮在 poll 裡處理，並重設計時
+        setInterval(function () {
+            if (soundOn && last > 0 && Date.now() - lastDing >= REPEAT_MS) ding();
+        }, 5000);
+
+        // ---- 卡片倒數：data-expires 是伺服器輸出的 UTC ISO 字串，前端依本機時間算剩餘 ----
+        function updateCountdowns() {
+            var now = Date.now();
+            document.querySelectorAll('.mobile-queue-countdown[data-expires]').forEach(function (el) {
+                var ms = Date.parse(el.getAttribute('data-expires')) - now;
+                if (isNaN(ms)) return;
+                var minutes = Math.ceil(ms / 60000);
+                el.textContent = minutes <= 0 ? '即將逾時' : '剩 ' + minutes + ' 分';
+                var urgent = ms <= URGENT_MS;
+                el.classList.toggle('bg-danger', urgent);
+                el.classList.toggle('bg-secondary-subtle', !urgent);
+                el.classList.toggle('text-secondary', !urgent);
+            });
+        }
+        setInterval(updateCountdowns, 30000);
+
+        // ---- 點餐頁佇列區部分更新：取代 #mobile-queue，不整頁重載（重載會讓提示音狀態消失） ----
+        function refreshQueue(target) {
+            if (queueLoading) return;
+            queueLoading = true;
+            fetch(queueUrl, { credentials: 'same-origin', headers: { 'Accept': 'text/html' } })
+                .then(function (r) { return r.ok ? r.text() : null; })
+                .then(function (html) {
+                    if (html === null) return;
+                    // 在目前文件內解析（伺服器自己的 HTML，Razor 已編碼顧客文字），inline 事件屬性才會正常運作
+                    var holder = document.createElement('div');
+                    holder.innerHTML = html;
+                    var fresh = holder.querySelector('#mobile-queue');
+                    var current = document.getElementById('mobile-queue');
+                    if (fresh && current) {
+                        current.replaceWith(fresh);
+                        updateCountdowns();
+                        queueCount = target;
+                    }
+                })
+                .catch(function (e) { console.warn('佇列更新失敗，保留舊畫面', e); })   // queueCount 不更新，下一輪輪詢再試
+                .then(function () { queueLoading = false; });
+        }
+
         function poll() {
             fetch(url, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
                 .then(function (r) { return r.ok ? r.json() : null; })
@@ -27,17 +185,22 @@
                         alertBox.classList.remove('mobile-order-alert-flash');
                         void alertBox.offsetWidth;
                         alertBox.classList.add('mobile-order-alert-flash');
-                    }
-                    // 點餐頁（Order/Index）的佇列是伺服器端繪製一次，張數增減時整頁重載才看得到新單／消失的單。
-                    // 只有該頁有 #mobile-queue 且沒有開啟中的 modal 才重載；Order/Details 有本次點餐購物車，絕不自動重載
-                    if (count !== last && document.getElementById('mobile-queue') && !document.querySelector('.modal.show')) {
-                        location.reload();
-                        return;
+                        ding();   // 新點單立即叮一聲（未開啟提示音時什麼都不做）
                     }
                     last = count;
+                    refreshSoundUi();
+                    // 點餐頁（有 #mobile-queue）的佇列只在載入時繪製，張數與畫面不同時局部更新。
+                    // modal 開啟中不動 DOM；queueCount 沒更新，所以 modal 關閉後（hidden.bs.modal 或下一輪）會補做一次。
+                    // Order/Details 沒有佇列區，什麼都不做，本次點餐購物車不受影響
+                    if (count !== queueCount && document.getElementById('mobile-queue') && !document.querySelector('.modal.show')) {
+                        refreshQueue(count);
+                    }
                 })
                 .catch(function () { /* 網路暫時不通就等下一輪，不打擾店員 */ });
         }
         setInterval(poll, 10000);
+        // v44.1 遺留：modal 關閉後馬上補查一次，不必等下一輪輪詢
+        document.addEventListener('hidden.bs.modal', poll);
+        refreshSoundUi();
     })();
 </script>

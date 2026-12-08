@@ -14,5 +14,9 @@ public sealed record MobileSubmitItem(
     string? CustomerNote,
     List<AddOnSelectionCommand>? AddOns);
 
-/// <summary>顧客送出的整張點單；前端把購物車轉成 Items[i].xxx 表單欄位（比照員工點餐頁）。</summary>
-public sealed record MobileSubmitCommand(OrderChannel Channel, List<MobileSubmitItem> Items);
+/// <summary>
+/// 顧客送出的整張點單；前端把購物車轉成 Items[i].xxx 表單欄位（比照員工點餐頁）。
+/// TargetOrderId 有值表示加點（v44.2），由伺服器驗證是這支手機確認過、內用未結帳的單；
+/// IsPackaging（這次要打包帶走）只在加點時有效，一般送出一律忽略。
+/// </summary>
+public sealed record MobileSubmitCommand(OrderChannel Channel, List<MobileSubmitItem> Items, int? TargetOrderId = null, bool IsPackaging = false);

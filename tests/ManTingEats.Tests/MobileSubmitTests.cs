@@ -109,6 +109,16 @@ public sealed class MobileSubmitTests : IDisposable
     }
 
     [Fact]
+    public async Task Submit_RedirectCarriesSubmittedFlag()
+    {
+        // 狀態頁靠這個一次性標記判斷「剛送出」才清購物車；加點返回、輪詢重載的網址不帶標記，購物車不會被清
+        var redirect = Assert.IsType<RedirectToActionResult>(await Submit(Cmd(OrderChannel.DineIn, Item())));
+
+        Assert.Equal("Order", redirect.ActionName);
+        Assert.Equal(1, redirect.RouteValues!["submitted"]);
+    }
+
+    [Fact]
     public async Task Submit_PriceComputedByServer()
     {
         // 命令沒有價格欄位，表單夾帶的 Price 之類欄位不會被綁定；單價與總額完全由菜單與加料重算

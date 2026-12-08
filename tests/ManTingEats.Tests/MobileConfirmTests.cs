@@ -33,7 +33,7 @@ public sealed class MobileConfirmTests : IDisposable
     private MobileOrderConfirmer CreateConfirmer(params IInterceptor[] interceptors)
     {
         var db = _host.CreateDbContext(interceptors);
-        return new MobileOrderConfirmer(db, new OrderItemFactory(db), new OrderCreator(db, NullLogger<OrderCreator>.Instance));
+        return new MobileOrderConfirmer(db, new OrderItemFactory(db), new OrderCreator(db, NullLogger<OrderCreator>.Instance), NullLogger<MobileOrderConfirmer>.Instance);
     }
 
     private int AddMobileOrder(OrderChannel channel = OrderChannel.DineIn, DateTime? submittedAt = null, DateTime? expiresAt = null,
@@ -267,16 +267,22 @@ public sealed class MobileConfirmTests : IDisposable
         Assert.Equal(0, OrderCount());
     }
 
+    /// <summary>
+    /// 本機讀到「待確認」之後、條件式更新之前，佇列輪詢剛好把它清成逾時：條件式更新輸掉，要說「已逾時」而不是「已被處理」。
+    /// （v44.1 遺留：這個分支原本沒有專屬測試）
+    /// </summary>
     [Fact]
-    public async Task Confirm_WithTargetOrder_NotYetSupported()
+    public async Task Confirm_RacedByExpiry_SaysExpired()
     {
-        var targetId = _host.SeedOrder();
-        var id = AddMobileOrder(targetOrderId: targetId);
+        var id = AddMobileOrder();
+        var confirmer = CreateConfirmer(new StatusChangedBeforeTransactionInterceptor(id, MobileOrderStatus.Expired));
 
-        var result = await CreateConfirmer().ConfirmAsync(id, EmployeeId, _now);
+        var result = await confirmer.ConfirmAsync(id, EmployeeId, _now);
 
-        Assert.Equal((false, "加點功能尚未開放"), (result.Success, result.Error));
-        Assert.Equal(MobileOrderStatus.Pending, LoadMobile(id).Status);
+        Assert.Equal((false, "這張點單已逾時"), (result.Success, result.Error));
+        Assert.Equal(0, OrderCount());
+        var mobile = LoadMobile(id);
+        Assert.Equal((MobileOrderStatus.Expired, (int?)null), (mobile.Status, mobile.ResultOrderId));
     }
 
     [Fact]
@@ -355,6 +361,29 @@ public sealed class MobileConfirmTests : IDisposable
                 await using var cmd = command.Connection!.CreateCommand();
                 cmd.Transaction = command.Transaction;
                 cmd.CommandText = $"UPDATE MobileOrders SET Status = {(int)MobileOrderStatus.Confirmed} WHERE Id = {mobileOrderId}";
+                await cmd.ExecuteNonQueryAsync(cancellationToken);
+            }
+            return result;
+        }
+    }
+
+    /// <summary>
+    /// 本機讀到「待確認」之後、開交易之前，另一方（佇列輪詢清逾時）已把點單改掉並提交。
+    /// 在交易開始前寫入，才不會跟著本機交易回滾，回滾後重查的狀態才是真的。
+    /// </summary>
+    private sealed class StatusChangedBeforeTransactionInterceptor(int mobileOrderId, MobileOrderStatus status) : DbTransactionInterceptor
+    {
+        private bool _done;
+
+        public override async ValueTask<InterceptionResult<DbTransaction>> TransactionStartingAsync(
+            DbConnection connection, TransactionStartingEventData eventData, InterceptionResult<DbTransaction> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (!_done)
+            {
+                _done = true;
+                await using var cmd = connection.CreateCommand();
+                cmd.CommandText = $"UPDATE MobileOrders SET Status = {(int)status} WHERE Id = {mobileOrderId}";
                 await cmd.ExecuteNonQueryAsync(cancellationToken);
             }
             return result;

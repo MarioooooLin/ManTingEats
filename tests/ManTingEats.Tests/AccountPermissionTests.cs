@@ -57,6 +57,7 @@ public sealed class AccountPermissionTests : IDisposable
         "Account.Login",
         "Home.Error",
         "Home.Privacy",
+        "Mobile.AddOn",
         "Mobile.Index",
         "Mobile.Cancel",
         "Mobile.Order",

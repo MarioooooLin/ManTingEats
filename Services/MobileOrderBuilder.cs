@@ -20,15 +20,32 @@ public sealed class MobileOrderBuilder(AppDbContext db)
     public const string NoteTooLongMessage = "備註太長，請少選幾個";
     public const string AmountTooHighMessage = "金額超過上限，請洽櫃台";
     public const string AddOnQuantityMessage = "加料數量不正確，請重新選擇";
+    public const string AddOnNotAllowedMessage = "這張單已結帳或無法加點，可以直接點一張新單";
+
+    /// <summary>
+    /// 加點目標單驗證（v44.2，spec §3）：必須是這支手機送出、店員已確認轉成的訂單，且仍是內用、未結帳。
+    /// 符合時回傳原單單號，否則 null；不存在與不屬於這支手機一樣回 null，不透露別人的單是否存在。
+    /// </summary>
+    public async Task<int?> AddOnTargetNumberAsync(int orderId, string deviceHash) =>
+        await db.Orders.AsNoTracking()
+            .Where(o => o.Id == orderId && o.Status == OrderStatus.Open && o.Channel == OrderChannel.DineIn
+                && db.MobileOrders.Any(m => m.ResultOrderId == o.Id && m.DeviceHash == deviceHash && m.Status == MobileOrderStatus.Confirmed))
+            .Select(o => (int?)o.DailyNumber)
+            .FirstOrDefaultAsync();
 
     public async Task<(MobileOrder? Order, string? Error)> BuildAsync(
         MobileSubmitCommand cmd, string deviceHash, string? ip, int keyVersion, DateTime utcNow)
     {
-        if (!Enum.IsDefined(cmd.Channel)) return (null, "請選擇內用或外帶");
+        var isAddOn = cmd.TargetOrderId is not null;
+        // 加點一律內用（併入內用單）：不採用表單上的通路，避免被改成外帶而配到取件代碼
+        var channel = isAddOn ? OrderChannel.DineIn : cmd.Channel;
+        if (!Enum.IsDefined(channel)) return (null, "請選擇內用或外帶");
         if (cmd.Items is null || cmd.Items.Count == 0) return (null, "請先選擇品項");
         if (cmd.Items.Count > MobileOrderLimits.MaxItems) return (null, $"一張點單最多 {MobileOrderLimits.MaxItems} 項，請分開送出或洽櫃台");
         if (cmd.Items.Any(i => i is null || i.Quantity < 1 || i.Quantity > MobileOrderLimits.MaxQuantity))
             return (null, $"每項份數需介於 1 到 {MobileOrderLimits.MaxQuantity}");
+        if (isAddOn && await AddOnTargetNumberAsync(cmd.TargetOrderId!.Value, deviceHash) is null)
+            return (null, AddOnNotAllowedMessage);
 
         // 待確認上限只算「未逾時」的：逾時單即使尚未被清理，也不該卡住顧客
         var pending = db.MobileOrders.Where(o => o.Status == MobileOrderStatus.Pending && o.ExpiresAt > utcNow);
@@ -56,14 +73,17 @@ public sealed class MobileOrderBuilder(AppDbContext db)
 
         var order = new MobileOrder
         {
-            Channel = cmd.Channel,
+            Channel = channel,
             Status = MobileOrderStatus.Pending,
             SubmittedAt = utcNow,
-            ExpiresAt = utcNow + (cmd.Channel == OrderChannel.Takeout ? MobileOrderLimits.TakeoutTimeout : MobileOrderLimits.DineInTimeout),
+            ExpiresAt = utcNow + (channel == OrderChannel.Takeout ? MobileOrderLimits.TakeoutTimeout : MobileOrderLimits.DineInTimeout),
             BusinessDate = TaipeiTime.BusinessDateOfUtc(utcNow),
             DeviceHash = deviceHash,
             IpAddress = ip,
             KeyVersion = keyVersion,
+            TargetOrderId = cmd.TargetOrderId,
+            // 打包只在加點時可選（spec §3）；一般送出即使表單帶了也忽略
+            IsPackaging = isAddOn && cmd.IsPackaging,
         };
 
         foreach (var line in cmd.Items)
@@ -140,7 +160,7 @@ public sealed class MobileOrderBuilder(AppDbContext db)
         order.TotalAmount = order.Items.Sum(i => (i.UnitPrice + i.AddOns.Sum(a => a.UnitPrice * a.Quantity)) * i.Quantity);
         if (order.TotalAmount > OrderLimits.MaxOrderTotal) return (null, AmountTooHighMessage);
 
-        if (cmd.Channel == OrderChannel.Takeout)
+        if (channel == OrderChannel.Takeout)
         {
             // 唯一索引涵蓋所有狀態，所以已用清單不分狀態
             var used = (await db.MobileOrders.AsNoTracking()

@@ -50,6 +50,12 @@ public sealed class MobileOrderAdminController(MobileOrderSettings settings) : C
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> StartAccepting()
     {
+        // 畫面在沒有金鑰時不顯示開始受理；擋下偽造的請求，免得產生金鑰當下就已是受理中
+        if (!await settings.HasKeyAsync())
+        {
+            TempData["Error"] = "請先產生金鑰，再開始受理。";
+            return RedirectToAction(nameof(Index));
+        }
         await settings.StartAcceptingAsync(DateTime.UtcNow);
         TempData["Success"] = "已開始受理手機點餐，到下一個 06:00 自動停止。";
         return RedirectToAction(nameof(Index));

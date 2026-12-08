@@ -35,6 +35,7 @@
             {
                 var minutes = Math.Max(0, (int)(Model.NowUtc - order.SubmittedAt).TotalMinutes);
                 var isHigh = order.TotalAmount > MobileOrderLimits.HighAmountThreshold;
+                var targetClosed = ManTingEats.ViewComponents.MobileQueueViewModel.TargetClosedText(order);
                 <div class="card mobile-queue-card @(isHigh ? "border-danger border-2" : "border-warning")">
                     <div class="card-body">
                         <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
@@ -43,11 +44,28 @@
                                 <span class="badge badge-soft-info fs-5">外帶</span>
                                 <span class="fs-3 fw-bold">@order.PickupCode</span>
                             }
+                            else if (order.TargetOrder is not null)
+                            {
+                                @* 加點（v44.2）：確認後併入原單，不開新單號 *@
+                                <span class="badge bg-primary fs-5">加點 #@order.TargetOrder.DailyNumber</span>
+                                @if (targetClosed is not null)
+                                {
+                                    @* 原單已不能併入（v44.2）：改用「改開新單」轉成新的一張內用單 *@
+                                    <span class="badge bg-danger fs-5">@targetClosed</span>
+                                }
+                            }
                             else
                             {
                                 <span class="badge badge-soft-primary fs-5">內用</span>
                             }
+                            @if (order.IsPackaging)
+                            {
+                                <span class="badge bg-warning text-dark fs-5">打包</span>
+                            }
                             <span class="text-muted">@(minutes == 0 ? "剛剛送出" : $"{minutes} 分鐘前送出")</span>
+                            @* 逾時倒數（v44.2）：初始文字由伺服器算，之後由全站提醒腳本每 30 秒依 data-expires（UTC）更新，剩 3 分鐘內變紅 *@
+                            <span class="mobile-queue-countdown badge @(ManTingEats.ViewComponents.MobileQueueViewModel.IsUrgent(order, Model.NowUtc) ? "bg-danger" : "bg-secondary-subtle text-secondary")"
+                                  data-expires="@ManTingEats.ViewComponents.MobileQueueViewModel.ExpiresAtIso(order)">@ManTingEats.ViewComponents.MobileQueueViewModel.RemainingText(order, Model.NowUtc)</span>
                             <span class="ms-auto fs-4 fw-bold text-nowrap @(isHigh ? "text-danger" : "")">
                                 @(isHigh ? "⚠ " : "")$@order.TotalAmount.ToString("F0")
                             </span>
@@ -77,9 +95,18 @@
                             }
                         </ul>
                         <div class="d-flex gap-2">
-                            <form asp-controller="MobileQueue" asp-action="Confirm" asp-route-id="@order.Id" method="post" class="flex-grow-1">
-                                <button type="submit" class="btn btn-primary btn-lg w-100 mobile-queue-btn">確認並出單</button>
-                            </form>
+                            @if (targetClosed is not null)
+                            {
+                                <form asp-controller="MobileQueue" asp-action="ConfirmAsNew" asp-route-id="@order.Id" method="post" class="flex-grow-1">
+                                    <button type="submit" class="btn btn-primary btn-lg w-100 mobile-queue-btn">改開新單</button>
+                                </form>
+                            }
+                            else
+                            {
+                                <form asp-controller="MobileQueue" asp-action="Confirm" asp-route-id="@order.Id" method="post" class="flex-grow-1">
+                                    <button type="submit" class="btn btn-primary btn-lg w-100 mobile-queue-btn">確認並出單</button>
+                                </form>
+                            }
                             <form asp-controller="MobileQueue" asp-action="Delete" asp-route-id="@order.Id" method="post"
                                   onsubmit="return confirm('刪除這張手機點單？顧客會看到店家無法受理。');">
                                 <button type="submit" class="btn btn-outline-danger btn-lg mobile-queue-btn">刪除</button>

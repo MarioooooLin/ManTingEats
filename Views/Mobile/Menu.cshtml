@@ -3,6 +3,7 @@
 @model ManTingEats.Models.MobileMenuViewModel
 @{
     ViewData["Title"] = "手機點餐";
+    var isAddOn = Model.AddOnTargetOrderId is not null;
 }
 @* 顧客點餐頁（v44.1）：文字菜單、客製化面板、我的點單。購物車存在手機 localStorage（鍵含營業日），
    送出由 POST /m/Submit 處理，價格全部由伺服器重算；這裡顯示的金額只是原價參考。 *@
@@ -35,8 +36,19 @@
     main { padding-bottom: 6rem; }
 </style>
 
-<h1 class="h3 mt-2">手機點餐</h1>
-<p class="text-muted mb-1">選好餐點後，到最下方「我的點單」送出，店員確認後才會開始製作。</p>
+@if (isAddOn)
+{
+    @* 加點模式（v44.2）：併入原單（同單號、一起結帳），一律內用 *@
+    <h1 class="h3 mt-2">加點到 #@Model.AddOnDailyNumber</h1>
+    <p class="text-muted mb-1">這次點的會併入您的 #@Model.AddOnDailyNumber 號單，一起結帳。選好後到最下方送出，店員確認後才會開始製作。</p>
+    @* 不加點了要能回狀態頁（看出餐、結帳狀態）；購物車留在手機上，回來加點時還在 *@
+    <a class="btn btn-outline-secondary m-btn mt-1 mb-2" asp-action="Order" asp-route-id="@Model.AddOnReturnMobileOrderId">← 回到我的單</a>
+}
+else
+{
+    <h1 class="h3 mt-2">手機點餐</h1>
+    <p class="text-muted mb-1">選好餐點後，到最下方「我的點單」送出，店員確認後才會開始製作。</p>
+}
 
 @if (!string.IsNullOrEmpty(Model.Error))
 {
@@ -68,14 +80,28 @@
 <form method="post" action="/m/Submit" id="submitForm" class="mt-3">
     @Html.AntiForgeryToken()
     <div id="hiddenFields"></div>
-    <div class="m-section-title">請選擇</div>
-    <div class="btn-group w-100 m-channel" role="group" aria-label="內用或外帶">
-        <input type="radio" class="btn-check" name="Channel" id="chDineIn" value="DineIn" autocomplete="off" required />
-        <label class="btn btn-outline-primary" for="chDineIn">內用</label>
-        <input type="radio" class="btn-check" name="Channel" id="chTakeout" value="Takeout" autocomplete="off" />
-        <label class="btn btn-outline-primary" for="chTakeout">外帶</label>
-    </div>
-    <button type="submit" class="btn btn-success w-100 mt-3 m-submit" id="submitBtn" disabled>送出點單</button>
+    @if (isAddOn)
+    {
+        @* 加點一律內用，不讓顧客選通路（伺服器也會強制內用）；想分開結帳可在結帳後用「再點一單」選外帶 *@
+        <input type="hidden" name="TargetOrderId" value="@Model.AddOnTargetOrderId" />
+        <input type="hidden" name="Channel" value="DineIn" />
+        <label class="d-flex align-items-center gap-2 fs-5 m-addon-row">
+            <input type="checkbox" name="IsPackaging" value="true" style="width:1.5rem;height:1.5rem" />
+            這次要打包帶走
+        </label>
+        <button type="submit" class="btn btn-success w-100 mt-3 m-submit" id="submitBtn" disabled>送出加點</button>
+    }
+    else
+    {
+        <div class="m-section-title">請選擇</div>
+        <div class="btn-group w-100 m-channel" role="group" aria-label="內用或外帶">
+            <input type="radio" class="btn-check" name="Channel" id="chDineIn" value="DineIn" autocomplete="off" required />
+            <label class="btn btn-outline-primary" for="chDineIn">內用</label>
+            <input type="radio" class="btn-check" name="Channel" id="chTakeout" value="Takeout" autocomplete="off" />
+            <label class="btn btn-outline-primary" for="chTakeout">外帶</label>
+        </div>
+        <button type="submit" class="btn btn-success w-100 mt-3 m-submit" id="submitBtn" disabled>送出點單</button>
+    }
     <div class="text-muted mt-2">送出後請稍候，店員確認才算成立；店員太忙未確認時，點單會自動作廢。</div>
 </form>
 
@@ -144,7 +170,10 @@
         var CATEGORIES = @Json.Serialize(Model.Categories);
         var ADDONS = @Json.Serialize(Model.AddOns);
         var QUICK_NOTES = @Json.Serialize(Model.QuickNotes);
+        // 加點與一般點餐共用同一個購物車：送出後第一次到狀態頁就清空，不會混入上一張單的品項；
+        // 加點送出時原單剛好結帳而退回一般點餐頁時，已選的品項也還在，不必重點
         var CART_KEY = 'mte_m_cart_@Model.BusinessDate';
+        var IS_ADD_ON = @(isAddOn ? "true" : "false");
         var MAX_QTY = @MobileOrderLimits.MaxQuantity;
         var MAX_ITEMS = @MobileOrderLimits.MaxItems;
         var MAX_ADDON_QTY = @OrderLimits.MaxQuantity;
@@ -257,9 +286,12 @@
             refreshSubmit();
         }
 
+        // 加點一律內用（隱藏欄位），不需要選
+        function channelChosen() {
+            return IS_ADD_ON || !!document.querySelector('input[name="Channel"]:checked');
+        }
         function refreshSubmit() {
-            var channelChosen = !!document.querySelector('input[name="Channel"]:checked');
-            document.getElementById('submitBtn').disabled = cart.length === 0 || !channelChosen;
+            document.getElementById('submitBtn').disabled = cart.length === 0 || !channelChosen();
         }
         document.querySelectorAll('input[name="Channel"]').forEach(function (r) { r.addEventListener('change', refreshSubmit); });
 
@@ -382,7 +414,7 @@
 
         // ── 送出：把購物車轉成 Items[i].xxx 欄位（比照員工點餐頁），不帶任何價格 ──
         document.getElementById('submitForm').addEventListener('submit', function (e) {
-            if (cart.length === 0 || !document.querySelector('input[name="Channel"]:checked')) { e.preventDefault(); return; }
+            if (cart.length === 0 || !channelChosen()) { e.preventDefault(); return; }
             var box = document.getElementById('hiddenFields');
             box.textContent = '';
             function add(name, value) {

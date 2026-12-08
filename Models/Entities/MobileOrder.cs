@@ -57,4 +57,26 @@ public sealed class MobileOrder
     public decimal TotalAmount { get; set; }
 
     public List<MobileOrderItem> Items { get; set; } = new();
+
+    // 以下為顧客狀態頁的顯示規則（v44.2，spec §3 狀態表），需先載入 ResultOrder；唯讀屬性 EF 不對應欄位。
+    // 改開新單時 ResultOrder 是新單，所以單號與是否已結帳都以新單為準
+
+    /// <summary>轉成（或併入）的訂單已結帳。</summary>
+    public bool IsPaid => ResultOrder?.Status == OrderStatus.Completed;
+
+    /// <summary>轉成（或併入）的訂單已被店家作廢（Ruling 7）：顯示「已由店家取消」，不可說成已結帳。</summary>
+    public bool IsVoided => ResultOrder?.Status == OrderStatus.Voided;
+
+    /// <summary>
+    /// 顯示「再點一單」：外帶確認後，或內用單已結帳／已被店家作廢後（不能再加點，只能開新的一張）。
+    /// 作廢不在規格狀態表內，但不給按鈕客人會卡在只有單號的畫面（Ruling 7）。
+    /// </summary>
+    public bool CanReorder => Status == MobileOrderStatus.Confirmed && (Channel == OrderChannel.Takeout || IsPaid || IsVoided);
+
+    /// <summary>
+    /// 狀態頁要不要繼續輪詢：待確認時等單號；內用已確認、訂單還開著時等結帳（Ruling 3）。
+    /// 其餘（外帶已確認、已結帳、作廢、刪除、逾時、取消）是終態，停止輪詢。
+    /// </summary>
+    public bool KeepsPolling => Status == MobileOrderStatus.Pending
+        || (Status == MobileOrderStatus.Confirmed && ResultOrder is { Channel: OrderChannel.DineIn, Status: OrderStatus.Open });
 }

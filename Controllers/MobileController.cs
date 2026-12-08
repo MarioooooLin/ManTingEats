@@ -74,7 +74,36 @@ public sealed class MobileController(
     }
 
     /// <summary>
-    /// 顧客送出點單。每次送出都重驗 cookie 與受理狀態：顧客可能開著舊頁面，期間店長已暫停或換了金鑰。
+    /// 加點頁（v44.2）：從狀態頁的「加點」按鈕進來，與點餐頁相同，但送出時併入原單、可勾「這次要打包帶走」。
+    /// 原單不屬於這支手機、已結帳或不是內用時，改顯示一般點餐頁並說明，客人可以直接點新的一張。
+    /// </summary>
+    [HttpGet("AddOn/{orderId:int}")]
+    public async Task<IActionResult> AddOn(int orderId)
+    {
+        var now = time.GetUtcNow().UtcDateTime;
+        var (ticket, failure) = await RequireTicketAsync(now, requireAccepting: true);
+        if (failure is not null) return failure;
+
+        var deviceHash = MobileDevice.Hash(ticket!.DeviceId);
+        var dailyNumber = await orderBuilder.AddOnTargetNumberAsync(orderId, deviceHash);
+        return dailyNumber is null
+            ? View("Menu", await LoadMenuAsync(now, MobileOrderBuilder.AddOnNotAllowedMessage))
+            : View("Menu", await LoadMenuAsync(now, null, (orderId, dailyNumber.Value, await AddOnReturnMobileOrderIdAsync(orderId, deviceHash))));
+    }
+
+    /// <summary>
+    /// 加點頁「回到我的單」的目的地：這支手機併入該訂單的手機點單中最早的一張（原本那張，有加點按鈕並持續顯示結帳狀態）。
+    /// 呼叫端已用 AddOnTargetNumberAsync 驗證過一定存在。
+    /// </summary>
+    private Task<int> AddOnReturnMobileOrderIdAsync(int orderId, string deviceHash) =>
+        db.MobileOrders.AsNoTracking()
+            .Where(m => m.ResultOrderId == orderId && m.DeviceHash == deviceHash && m.Status == MobileOrderStatus.Confirmed)
+            .OrderBy(m => m.Id)
+            .Select(m => m.Id)
+            .FirstAsync();
+
+    /// <summary>
+    /// 顧客送出點單（含加點）。每次送出都重驗 cookie 與受理狀態：顧客可能開著舊頁面，期間店員已停止受理或店長換了金鑰。
     /// 失敗時重新顯示點餐頁並帶錯誤訊息；購物車存在顧客手機的 localStorage，不會因此消失。
     /// </summary>
     [HttpPost("Submit")]
@@ -97,13 +126,20 @@ public sealed class MobileController(
         for (var attempt = 1; ; attempt++)
         {
             var (order, error) = await orderBuilder.BuildAsync(cmd, deviceHash, ip, ticket.KeyVersion, now);
-            if (order is null) return View("Menu", await LoadMenuAsync(now, error));
+            if (order is null)
+            {
+                // 加點送出失敗（如備註太長）時留在加點頁，客人改完可以再送；原單已不能加點時才退回一般點餐頁
+                var addOnNumber = cmd.TargetOrderId is { } t ? await orderBuilder.AddOnTargetNumberAsync(t, deviceHash) : null;
+                return View("Menu", await LoadMenuAsync(now, error,
+                    addOnNumber is { } n ? (cmd.TargetOrderId!.Value, n, await AddOnReturnMobileOrderIdAsync(cmd.TargetOrderId!.Value, deviceHash)) : null));
+            }
 
             db.MobileOrders.Add(order);
             try
             {
                 await db.SaveChangesAsync();
-                return RedirectToAction(nameof(Order), new { id = order.Id });
+                // 帶一次性標記：狀態頁只在剛送出後第一次載入時清購物車；狀態頁也是加點入口，從加點頁返回時不能清掉客人正在挑的品項
+                return RedirectToAction(nameof(Order), new { id = order.Id, submitted = 1 });
             }
             // 只有外帶單有取件代碼，才可能是代碼衝突；其他失敗（或重試用盡）照常往外丟，不吞錯誤
             catch (DbUpdateException) when (order.PickupCode is not null && attempt < MaxSubmitAttempts)
@@ -115,7 +151,7 @@ public sealed class MobileController(
 
     /// <summary>
     /// 點單狀態頁。只有送出該單的手機（手機代碼雜湊相同）看得到，別人猜 id 也只會得到 404；
-    /// 暫停受理時仍可查看，顧客要能看到自己的單被怎麼處理。
+    /// 停止受理時仍可查看，顧客要能看到自己的單被怎麼處理。
     /// </summary>
     [HttpGet("Order/{id:int}")]
     public async Task<IActionResult> Order(int id)
@@ -125,7 +161,10 @@ public sealed class MobileController(
         return o is null ? NotFound() : View("Status", o);
     }
 
-    /// <summary>狀態頁每 5 秒輪詢；dailyNumber 只有確認後才有，isPaid 供之後加點／已結帳顯示判斷。</summary>
+    /// <summary>
+    /// 狀態頁每 5 秒輪詢；dailyNumber 只有確認後才有。isPaid／canReorder／keepPolling 與頁面繪製用同一組規則（MobileOrder），
+    /// keepPolling 變成 false 時頁面重載一次顯示「已結帳」或其他終態。
+    /// </summary>
     [HttpGet("Order/{id:int}/State")]
     public async Task<IActionResult> State(int id)
     {
@@ -137,7 +176,10 @@ public sealed class MobileController(
             status = o.Status.ToString().ToLowerInvariant(),
             dailyNumber = o.Status == MobileOrderStatus.Confirmed ? o.ResultOrder?.DailyNumber : null,
             pickupCode = o.PickupCode,
-            isPaid = o.ResultOrder?.Status == OrderStatus.Completed
+            isPaid = o.IsPaid,
+            isVoided = o.IsVoided,
+            canReorder = o.CanReorder,
+            keepPolling = o.KeepsPolling
         });
     }
 
@@ -184,8 +226,11 @@ public sealed class MobileController(
         return (current, null);
     }
 
-    /// <summary>顧客點餐頁資料：啟用的分類與品項、啟用的加料、快選備註（含共用）。沒有品項的分類不顯示。</summary>
-    private async Task<MobileMenuViewModel> LoadMenuAsync(DateTime now, string? error)
+    /// <summary>
+    /// 顧客點餐頁資料：啟用的分類與品項、啟用的加料、快選備註（含共用）。沒有品項的分類不顯示。
+    /// addOn 有值時為加點模式（原單 Id、單號與「回到我的單」的手機點單 Id，呼叫端須已驗證）。
+    /// </summary>
+    private async Task<MobileMenuViewModel> LoadMenuAsync(DateTime now, string? error, (int OrderId, int DailyNumber, int ReturnMobileOrderId)? addOn = null)
     {
         var categories = await db.MenuCategories.AsNoTracking()
             .Where(c => c.IsActive)
@@ -215,6 +260,9 @@ public sealed class MobileController(
             QuickNotes = quickNotes,
             BusinessDate = TaipeiTime.BusinessDateOfUtc(now).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             Error = error,
+            AddOnTargetOrderId = addOn?.OrderId,
+            AddOnDailyNumber = addOn?.DailyNumber,
+            AddOnReturnMobileOrderId = addOn?.ReturnMobileOrderId,
         };
     }
 

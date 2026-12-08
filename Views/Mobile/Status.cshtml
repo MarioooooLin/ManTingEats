@@ -25,6 +25,25 @@
         <div class="fs-5">店員已確認，您的單號</div>
         <div class="fw-bold" style="font-size:4rem" id="daily-number">@(Model.ResultOrder is null ? "" : "#" + Model.ResultOrder.DailyNumber)</div>
     </div>
+    @* 加點（v44.2）：只有內用、未結帳的單可以加點，併入同一張單；伺服器送出時會再驗一次 *@
+    @if (Model.ResultOrder is { Channel: OrderChannel.DineIn, Status: OrderStatus.Open })
+    {
+        <a class="btn btn-primary btn-lg w-100" style="min-height:56px" asp-action="AddOn" asp-route-orderId="@Model.ResultOrderId">加點（併入 #@Model.ResultOrder.DailyNumber）</a>
+    }
+    @if (Model.IsPaid)
+    {
+        <div class="alert alert-info text-center fs-4" role="status">已結帳，謝謝光臨</div>
+    }
+    else if (Model.IsVoided)
+    {
+        @* Ruling 7：店家作廢這張單，不能說成已結帳 *@
+        <div class="alert alert-warning text-center fs-5" role="status">此單已由店家取消，請洽櫃台</div>
+    }
+    @* 再點一單（v44.2）：外帶確認後或已結帳／已作廢後，進入全新的點餐（重新選內用／外帶、新單號），不是加點 *@
+    @if (Model.CanReorder)
+    {
+        <a class="btn btn-outline-primary btn-lg w-100" style="min-height:56px" asp-action="Index">再點一單</a>
+    }
 </div>
 
 <div id="state-rejected" class="@(Model.Status is MobileOrderStatus.StoreDeleted or MobileOrderStatus.Expired ? "" : "d-none")">
@@ -37,16 +56,22 @@
 
 @section Scripts {
     <script>
-        // 送出成功才會走到這頁：清掉本機購物車（鍵為 mte_m_cart_營業日），失敗時保留以便修改後重送
-        try {
-            Object.keys(localStorage).filter(function (k) { return k.indexOf('mte_m_cart_') === 0; })
-                .forEach(function (k) { localStorage.removeItem(k); });
-        } catch (e) { /* localStorage 不可用就沒有購物車要清 */ }
+        // 剛送出成功（網址帶 submitted=1）才清掉本機購物車（鍵為 mte_m_cart_營業日），失敗時保留以便修改後重送。
+        // 狀態頁也是加點入口：從加點頁返回、輪詢重載都不能清，所以清完立刻用 replaceState 拿掉標記，
+        // 之後的 location.reload() 與上一頁都回到沒有標記的網址
+        if (new URLSearchParams(location.search).get('submitted') === '1') {
+            try {
+                Object.keys(localStorage).filter(function (k) { return k.indexOf('mte_m_cart_') === 0; })
+                    .forEach(function (k) { localStorage.removeItem(k); });
+            } catch (e) { /* localStorage 不可用就沒有購物車要清 */ }
+            try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) { /* 拿不掉只會讓重新整理再清一次 */ }
+        }
 
-        // 每 5 秒查一次狀態；狀態一變就整頁重新載入（頁面內容由伺服器依狀態繪製），離開待確認後即停止輪詢
+        // 每 5 秒查一次狀態；狀態一變就整頁重新載入（頁面內容由伺服器依狀態繪製）。
+        // 內用已確認後仍繼續輪詢，等結帳後顯示「已結帳」與「再點一單」（Ruling 3）；伺服器回 keepPolling=false（終態）就重載一次並停止
         (function () {
             var current = '@status';
-            if (current !== 'pending') return;
+            if (!@(Model.KeepsPolling ? "true" : "false")) return;
             var timer = setInterval(function () {
                 fetch('/m/Order/@Model.Id/State', { credentials: 'same-origin', cache: 'no-store' })
                     .then(function (r) {
@@ -56,7 +81,7 @@
                         return r.json();
                     })
                     .then(function (s) {
-                        if (s && s.status !== current) { clearInterval(timer); location.reload(); }
+                        if (s && (s.status !== current || !s.keepPolling)) { clearInterval(timer); location.reload(); }
                     })
                     .catch(function () { /* 網路暫時不通，下一輪再試 */ });
             }, 5000);
