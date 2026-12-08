@@ -629,9 +629,23 @@ public sealed class OrderControllerTests : IDisposable
     }
 
     [Fact]
-    public async Task RemoveItem_PrintedItem_Blocked()
+    public async Task RemoveItem_PrintedItem_RemovedWhenAnotherPrintedRemains()
     {
-        // 2026-12-07：已出單品項不可移除，否則移光後可「取消」整張刪除、不留紀錄；要退須整張作廢
+        // v43.4：已出單品項也可移除（點錯直接改），金額跟著重算
+        var orderId = _host.SeedOrder(OrderStatus.Open, Item(quantity: 2, isPrinted: true), Item(isPrinted: true));
+        var removeId = _host.LoadOrder(orderId).Items.Single(i => i.Quantity == 2).Id;
+
+        await _host.CreateController().RemoveItem(orderId, removeId);
+
+        var order = _host.LoadOrder(orderId);
+        Assert.Single(order.Items);
+        Assert.Equal(100m, order.TotalAmount);
+    }
+
+    [Fact]
+    public async Task RemoveItem_LastPrintedItem_BlockedEvenWithPendingItems()
+    {
+        // 只剩待出單品項時訂單會變回「未成立」，可取消整張刪除；所以最後一道已出單品項不能移除（稽核第 1 項）
         var orderId = _host.SeedOrder(OrderStatus.Open, Item(quantity: 2, isPrinted: true), Item());
         var printedId = _host.LoadOrder(orderId).Items.Single(i => i.IsPrinted).Id;
         var controller = _host.CreateController();
@@ -641,7 +655,7 @@ public sealed class OrderControllerTests : IDisposable
         var order = _host.LoadOrder(orderId);
         Assert.Equal(2, order.Items.Count);
         Assert.Equal(300m, order.TotalAmount);
-        Assert.Equal("已出單的品項無法移除；客人要退請在結帳時用「給折扣」扣掉，整張不要請作廢。", controller.TempData["Error"]);
+        Assert.Equal("最後一道不能移除，整張不要請作廢", controller.TempData["Error"]);
     }
 
     [Fact]

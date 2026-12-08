@@ -50,7 +50,7 @@
         "清單確認好後按<strong>送出並出單</strong>，廚房單會自動印出。用手機點的單不會出單，要到 iPad 按<strong>確認訂單</strong>。",
         "內用出完單會回到點餐頁，等客人吃完再來結帳；外帶出完單會直接跳出結帳視窗。",
         "開錯內用／外帶，或客人改變主意：按單號旁的<strong>改外帶</strong>／<strong>改內用</strong>，按錯再按一次就改回來。已出的單不會重印；本次點餐清單不會被清掉。",
-        "點錯還沒出單的品項，可在下方明細按<strong>移除</strong>；已出單的品項不能移除；客人要退，結帳時按<strong>給折扣</strong>扣掉並寫明退了什麼，整張不要就<strong>作廢</strong>。",
+        "點錯或客人不要的品項，在下方明細按<strong>移除</strong>，金額會自動扣掉；已出單的請先確認廚房做了沒。最後一道已出單的品項不能移除，整張不要就<strong>作廢</strong>。",
         "結帳：按<strong>結帳</strong>，收剛好就按<strong>收剛好，直接結帳</strong>；要找零就輸入收款金額，要打折、抹零就按<strong>給折扣</strong>。"
     })
 }
@@ -526,10 +526,10 @@
                         }
                     </td>
                     <td class="text-end">
-                        @* 只有待出單品項可移除；已出單的要退請整張作廢（2026-12-07） *@
-                        @if (order.Status == OrderStatus.Open && !item.IsPrinted)
+                        @* 已出單品項也可移除（v43.4），先請店員確認廚房做了沒；最後一道已出單品項按下即提示不能移除，後端也會擋 *@
+                        @if (order.Status == OrderStatus.Open)
                         {
-                            <form asp-action="RemoveItem" method="post" class="d-inline" onsubmit="return confirm('確定要移除此品項？');">
+                            <form asp-action="RemoveItem" method="post" class="d-inline" onsubmit="@(item.IsPrinted && order.Items.Count(i => i.IsPrinted) == 1 ? "alert('最後一道不能移除，整張不要請作廢'); return false;" : item.IsPrinted ? "return confirm('點錯了？確認廚房還沒做再移除');" : "return confirm('確定要移除此品項？');")">
                                 <input type="hidden" name="orderId" value="@order.Id" />
                                 <input type="hidden" name="orderItemId" value="@item.Id" />
                                 <button type="submit" class="btn btn-sm btn-outline-danger">移除</button>

@@ -786,16 +786,23 @@ public sealed class OrderController : Controller
         }
 
         var item = order.Items.SingleOrDefault(i => i.Id == orderItemId);
-        // 已出單品項廚房已做、客人可能已吃，不可移除；否則移光後可「取消」整張刪除、不留紀錄（2026-12-07 使用者決議）。
-        // 客人要退時結帳用「給折扣」扣掉（同 Square 的招待做法），整張不要則「作廢」。畫面上已出單品項不顯示「移除」，此處為後端再檢查一次
-        if (item is { IsPrinted: true })
+        // 已出單品項也可移除（v43.4，小攤的出單只是參考，點錯要能直接改；畫面會先請店員確認廚房做了沒）。
+        // 但至少要留一道已出單品項：否則移光後訂單變回「未成立」，可「取消」整張刪除、不留紀錄（稽核第 1 項）；整張不要請作廢
+        if (item is { IsPrinted: true } && !order.Items.Any(i => i.IsPrinted && i.Id != item.Id))
         {
-            TempData["Error"] = "已出單的品項無法移除；客人要退請在結帳時用「給折扣」扣掉，整張不要請作廢。";
+            TempData["Error"] = "最後一道不能移除，整張不要請作廢";
             return RedirectToAction(nameof(Details), new { id = orderId });
         }
 
         if (item is not null)
         {
+            if (item.IsPrinted)
+            {
+                // 已出單品項被移除時金額會變少，留日誌供事後對帳
+                _logger.LogInformation("員工 {EmployeeId} 移除訂單 {OrderId}（單號 #{DailyNumber}）已出單品項 {MenuItemId} x{Quantity}，小計 {Subtotal}",
+                    CurrentEmployeeId, order.Id, order.DailyNumber, item.MenuItemId, item.Quantity, item.Subtotal);
+            }
+
             order.Items.Remove(item);
             _db.OrderItems.Remove(item);
             order.TotalAmount = ComputeTotal(order);
