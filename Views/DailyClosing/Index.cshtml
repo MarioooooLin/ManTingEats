@@ -1,5 +1,6 @@
 @model ManTingEats.Models.DailyClosingViewModel
 @using ManTingEats.Controllers
+@using ManTingEats.Models
 @{
     ViewData["Title"] = "日結";
     var summary = Model.Summary;
@@ -24,6 +25,7 @@
     "外送平台照 Uber Eats／foodpanda 商家後台填訂單數、營業額、實收；同一平台有填就要三格都填，沒單填 0。外送不影響現金對帳。",
     "外送品項份數是選填，展開後照平台後台填各品項賣了幾份。",
     "外送數字之後才查到也沒關係，回來重新日結補填即可；只改外送時不用寫原因。",
+    "<strong>天氣</strong>必選，體感與活動選填；活動可複選，事先登記過的活動會預先勾好。節日由系統自動帶出，不用選。",
     "有員工餐時，最下方會出現<strong>員工餐</strong>區塊：店長填每筆的成本後按<strong>儲存員工餐成本</strong>。不填也能日結，之後打開這天的日結頁就能補填或修改，不用重新日結。",
     "員工餐成本只記錄供參考，不算支出、不影響應有現金；送錯的員工餐，店長可在這裡按<strong>刪除</strong>。"
 })
@@ -39,6 +41,11 @@
             </div>
         </form>
         <div class="form-text">營業時間跨夜，06:00 前算前一天的營業日</div>
+        @* 節日由系統依日期自動帶出（v45），只顯示不用選 *@
+        @if (Model.Holidays.Count > 0)
+        {
+            <div class="mt-2 fw-semibold">@(Model.BusinessDate == ManTingEats.Services.TaipeiTime.BusinessToday ? "今天" : Model.BusinessDate.ToString("M/d"))：@string.Join("、", Model.Holidays.Select(h => h.Name))</div>
+        }
     </div>
 </div>
 
@@ -280,6 +287,10 @@
                                 <tr><td>外送實收</td><td class="text-end" id="delivery-payout-text"></td></tr>
                             </tbody>
                         </table>
+
+                        @* 天氣、體感、活動（v45）：標記抽成 _DayInfoPicker，與事後修改頁共用；天氣必選，體感與活動選填 *@
+                        @await Html.PartialAsync("_DayInfoPicker", new DayInfoPickerModel("Form.", Model.Form.Weather, Model.Form.Feel,
+                            Model.Form.EventTagIds ?? [], Model.TagOptions, WeatherRequired: true, AllowBlank: false, ShowManageTagsLink: isManager))
 
                         <div class="mb-3">
                             <label asp-for="Form.Note" class="form-label">@(Model.IsReclose ? "重新日結原因（只補填外送可免填）" : "備註")</label>

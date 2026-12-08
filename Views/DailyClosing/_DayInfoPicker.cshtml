@@ -1,0 +1,50 @@
+@model ManTingEats.Models.DayInfoPickerModel
+@* 天氣、體感、活動（v45）：用點選取代打字，單選按鈕群組與可複選的切換按鈕都是 44px，方便在 iPad 上點。
+   日結頁與事後修改頁共用這份標記，避免兩邊樣式與行為漸漸不一致；
+   日結頁天氣必選；修改頁因舊日結沒有天氣，改為多一個「不填」選項（體感同理，才能清除誤選）。 *@
+<div class="mb-3" id="day-info">
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+        <h6 class="mb-0">當天狀況</h6>
+    </div>
+    <div class="fw-semibold small mb-1">天氣@(Model.WeatherRequired ? "" : "（選填）") @if (Model.WeatherRequired) { <span class="text-danger">*</span> }</div>
+    <div class="d-flex flex-wrap gap-2 mb-1">
+        @if (Model.AllowBlank)
+        {
+            <input type="radio" class="btn-check" id="weather-none" name="@(Model.Prefix)Weather" value="" autocomplete="off" checked="@(Model.Weather is null)" />
+            <label class="btn btn-outline-secondary d-flex align-items-center" style="min-height: 44px;" for="weather-none">不填</label>
+        }
+        @foreach (var weather in Enum.GetValues<ManTingEats.Models.Enums.Weather>())
+        {
+            <input type="radio" class="btn-check" id="weather-@((int)weather)" name="@(Model.Prefix)Weather" value="@((int)weather)" autocomplete="off" checked="@(Model.Weather == weather)" />
+            <label class="btn btn-outline-primary d-flex align-items-center" style="min-height: 44px;" for="weather-@((int)weather)">@ManTingEats.Services.DayLabels.Text(weather)</label>
+        }
+    </div>
+    @Html.ValidationMessage($"{Model.Prefix}Weather", new { @class = "text-danger d-block mb-1" })
+    <div class="fw-semibold small mb-1 mt-2">體感（選填）</div>
+    <div class="d-flex flex-wrap gap-2 mb-2">
+        @if (Model.AllowBlank)
+        {
+            <input type="radio" class="btn-check" id="feel-none" name="@(Model.Prefix)Feel" value="" autocomplete="off" checked="@(Model.Feel is null)" />
+            <label class="btn btn-outline-secondary d-flex align-items-center" style="min-height: 44px;" for="feel-none">不填</label>
+        }
+        @foreach (var feel in Enum.GetValues<ManTingEats.Models.Enums.Feel>())
+        {
+            <input type="radio" class="btn-check" id="feel-@((int)feel)" name="@(Model.Prefix)Feel" value="@((int)feel)" autocomplete="off" checked="@(Model.Feel == feel)" />
+            <label class="btn btn-outline-primary d-flex align-items-center" style="min-height: 44px;" for="feel-@((int)feel)">@ManTingEats.Services.DayLabels.Text(feel)</label>
+        }
+    </div>
+    <div class="d-flex justify-content-between align-items-center mb-1">
+        <span class="fw-semibold small">活動（選填，可複選）</span>
+        @if (Model.ShowManageTagsLink)
+        {
+            <a href="@Url.Action("Index", "Event", new { tab = "tags" })" class="small">管理標籤</a>
+        }
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        @foreach (var tag in Model.TagOptions)
+        {
+            <input type="checkbox" class="btn-check" id="tag-@tag.Id" name="@(Model.Prefix)EventTagIds" value="@tag.Id" autocomplete="off" checked="@Model.EventTagIds.Contains(tag.Id)" />
+            <label class="btn btn-outline-primary d-flex align-items-center" style="min-height: 44px;" for="tag-@tag.Id">@tag.Name@(tag.IsActive ? "" : "（已停用）")</label>
+        }
+    </div>
+</div>

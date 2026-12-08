@@ -162,6 +162,7 @@ docker rm -fv restore-test && rm -f /tmp/a.txt /tmp/b.txt
 - [x] SSH 改為只允許金鑰登入＋fail2ban（2026-10-10）：設定在 `/etc/ssh/sshd_config.d/00-hardening.conf`，原設定備份於 `/etc/ssh.bak-20261010`；還原＝刪除該檔後 `systemctl reload ssh`。新電腦要連線需先把公鑰加入 `/root/.ssh/authorized_keys`（可從 Vultr 網頁主控台操作）
 - [ ] Vultr 帳號開啟雙因素認證（Cloudflare 帳號同樣要開）
 - [ ] 異地備份：每日備份檔另存一份到 Vultr 以外的地方
+- [ ] 每年 12 月底前更新隔年政府日曆（`Data/Holidays/{year}.json`），步驟見 `scripts/dev-data/convert-gov-calendar.md`；12/1 起若未更新首頁會提醒
 - [ ] 隱私權政策聯絡電話、信箱（`Views/Home/Privacy.cshtml` 頂端常數）
 
 ## 八、重要日期與帳號

@@ -155,6 +155,54 @@ namespace ManTingEats.Migrations
                     b.ToTable("DailyClosingDeliveryItems");
                 });
 
+            modelBuilder.Entity("ManTingEats.Models.Entities.DayInfo", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("BusinessDate")
+                        .HasColumnType("date");
+
+                    b.Property<int?>("Feel")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int?>("UpdatedByEmployeeId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("Weather")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BusinessDate")
+                        .IsUnique();
+
+                    b.HasIndex("UpdatedByEmployeeId");
+
+                    b.ToTable("DayInfos");
+                });
+
+            modelBuilder.Entity("ManTingEats.Models.Entities.DayInfoEventTag", b =>
+                {
+                    b.Property<int>("DayInfoId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("EventTagId")
+                        .HasColumnType("int");
+
+                    b.HasKey("DayInfoId", "EventTagId");
+
+                    b.HasIndex("EventTagId");
+
+                    b.ToTable("DayInfoEventTags");
+                });
+
             modelBuilder.Entity("ManTingEats.Models.Entities.Employee", b =>
                 {
                     b.Property<int>("Id")
@@ -192,6 +240,77 @@ namespace ManTingEats.Migrations
                         .IsUnique();
 
                     b.ToTable("Employees");
+                });
+
+            modelBuilder.Entity("ManTingEats.Models.Entities.EventTag", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Name")
+                        .IsUnique();
+
+                    b.ToTable("EventTags");
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            IsActive = true,
+                            Name = "🎪附近活動或廟會",
+                            SortOrder = 1
+                        },
+                        new
+                        {
+                            Id = 2,
+                            IsActive = true,
+                            Name = "🎤演唱會或球賽",
+                            SortOrder = 2
+                        },
+                        new
+                        {
+                            Id = 3,
+                            IsActive = true,
+                            Name = "📚考試週",
+                            SortOrder = 3
+                        },
+                        new
+                        {
+                            Id = 4,
+                            IsActive = true,
+                            Name = "💰發薪日",
+                            SortOrder = 4
+                        },
+                        new
+                        {
+                            Id = 5,
+                            IsActive = true,
+                            Name = "🎉自家促銷",
+                            SortOrder = 5
+                        },
+                        new
+                        {
+                            Id = 6,
+                            IsActive = true,
+                            Name = "👥團體或包場",
+                            SortOrder = 6
+                        });
                 });
 
             modelBuilder.Entity("ManTingEats.Models.Entities.Expense", b =>
@@ -604,6 +723,35 @@ namespace ManTingEats.Migrations
                     b.Navigation("MenuItem");
                 });
 
+            modelBuilder.Entity("ManTingEats.Models.Entities.DayInfo", b =>
+                {
+                    b.HasOne("ManTingEats.Models.Entities.Employee", "UpdatedByEmployee")
+                        .WithMany()
+                        .HasForeignKey("UpdatedByEmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("UpdatedByEmployee");
+                });
+
+            modelBuilder.Entity("ManTingEats.Models.Entities.DayInfoEventTag", b =>
+                {
+                    b.HasOne("ManTingEats.Models.Entities.DayInfo", "DayInfo")
+                        .WithMany("EventTags")
+                        .HasForeignKey("DayInfoId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ManTingEats.Models.Entities.EventTag", "EventTag")
+                        .WithMany()
+                        .HasForeignKey("EventTagId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("DayInfo");
+
+                    b.Navigation("EventTag");
+                });
+
             modelBuilder.Entity("ManTingEats.Models.Entities.MenuItem", b =>
                 {
                     b.HasOne("ManTingEats.Models.Entities.MenuCategory", "Category")
@@ -733,6 +881,11 @@ namespace ManTingEats.Migrations
             modelBuilder.Entity("ManTingEats.Models.Entities.DailyClosing", b =>
                 {
                     b.Navigation("DeliveryItems");
+                });
+
+            modelBuilder.Entity("ManTingEats.Models.Entities.DayInfo", b =>
+                {
+                    b.Navigation("EventTags");
                 });
 
             modelBuilder.Entity("ManTingEats.Models.Entities.Employee", b =>

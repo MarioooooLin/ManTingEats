@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using ManTingEats.Models.Enums;
 using ManTingEats.Models.Validation;
 
 namespace ManTingEats.Models.Commands;
@@ -18,10 +19,23 @@ public sealed record CloseDayCommand(
     [property: Display(Name = "foodpanda 訂單數")][Range(0, 10000, ErrorMessage = "訂單數需介於 0 到 10,000")] int? FoodpandaOrderCount = null,
     [property: Display(Name = "foodpanda 營業額")][Range(typeof(decimal), "0", "10000000", ErrorMessage = "營業額需介於 0 到 10,000,000")][WholeAmount] decimal? FoodpandaSales = null,
     [property: Display(Name = "foodpanda 實收")][Range(typeof(decimal), "0", "10000000", ErrorMessage = "實收需介於 0 到 10,000,000")][WholeAmount] decimal? FoodpandaPayout = null,
-    IReadOnlyList<DeliveryItemQuantity>? DeliveryItems = null);
+    IReadOnlyList<DeliveryItemQuantity>? DeliveryItems = null,
+    [property: Display(Name = "天氣")][Required(ErrorMessage = "請選擇天氣")] Weather? Weather = null,
+    [property: Display(Name = "體感")] Feel? Feel = null,
+    IReadOnlyList<int>? EventTagIds = null);
 
 /// <summary>日結表單的一列外送品項份數（v35）；留空視為 0，兩平台都是 0 的不存。</summary>
 public sealed record DeliveryItemQuantity(
     int MenuItemId,
     [property: Display(Name = "Uber Eats 份數")][Range(0, 1000, ErrorMessage = "份數需介於 0 到 1,000")] int? UberEatsQuantity,
     [property: Display(Name = "foodpanda 份數")][Range(0, 1000, ErrorMessage = "份數需介於 0 到 1,000")] int? FoodpandaQuantity);
+
+/// <summary>
+/// 事後修改某營業日的天氣、體感與活動（v45）。天氣選填：日結頁雖然必選，
+/// 但舊日結本來就沒有天氣（不回填），修改時不能因此被擋下。
+/// </summary>
+public sealed record EditDayInfoCommand(
+    [property: Display(Name = "營業日")][Required(ErrorMessage = "請選擇營業日")] DateTime BusinessDate,
+    [property: Display(Name = "天氣")] Weather? Weather = null,
+    [property: Display(Name = "體感")] Feel? Feel = null,
+    IReadOnlyList<int>? EventTagIds = null);

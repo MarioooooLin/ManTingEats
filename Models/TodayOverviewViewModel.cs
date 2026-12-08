@@ -20,5 +20,11 @@ public sealed class TodayOverviewViewModel
     /// <summary>今天營業日的訂位（v35），依時間排序；含已過時間的，店長可對照有沒有來。</summary>
     public IReadOnlyList<Entities.Reservation> TodayReservations { get; init; } = [];
 
+    /// <summary>今天與明天的節日、活動提醒（v45），沒有的日子不列。</summary>
+    public IReadOnlyList<Services.DayReminder> Reminders { get; init; } = [];
+
+    /// <summary>政府日曆資料檔缺年度時的提醒文字；沒問題時為 null。</summary>
+    public string? CalendarWarning { get; init; }
+
     public int TodayReservationPartySize => TodayReservations.Sum(r => r.PartySize);
 }

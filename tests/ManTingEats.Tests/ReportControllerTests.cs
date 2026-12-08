@@ -400,4 +400,31 @@ public sealed class ReportControllerTests : IDisposable
         Assert.Equal(500m, report.TotalExpense);
         Assert.Equal(-500m, report.NetProfit);
     }
+
+    [Fact]
+    public async Task Report_ImpactUsesLatestClosingTotalSalesInRange()
+    {
+        var today = ManTingEats.Services.TaipeiTime.BusinessToday;
+        using (var db = _host.CreateDbContext())
+        {
+            DailyClosing Closing(DateTime date, decimal revenue, decimal uber) => new()
+            {
+                BusinessDate = date, ClosedByEmployeeId = EmployeeId, Revenue = revenue, UberEatsSales = uber
+            };
+            db.DailyClosings.Add(Closing(today, 9999m, 0m));              // 重結前的舊數字：不採用
+            db.DailyClosings.Add(Closing(today, 1000m, 200m));            // 取這筆：含外送 1200
+            db.DailyClosings.Add(Closing(today.AddDays(-1), 600m, 0m));
+            db.DailyClosings.Add(Closing(today.AddDays(-40), 5000m, 0m)); // 區間外
+            db.DayInfos.Add(new DayInfo { BusinessDate = today, Weather = Weather.Sunny });
+            db.DayInfos.Add(new DayInfo { BusinessDate = today.AddDays(-1), Weather = Weather.Sunny });
+            db.SaveChanges();
+        }
+
+        var result = await new ReportController(_host.CreateDbContext()).Index(today.AddDays(-1), today);
+        var report = Assert.IsType<ReportViewModel>(Assert.IsType<ViewResult>(result).Model);
+
+        Assert.Equal(900m, report.ImpactOverallAverage);   // (1200 + 600) / 2
+        var sunny = Assert.Single(report.ImpactRows, r => r.Condition == DayLabels.Text(Weather.Sunny));
+        Assert.Equal((2, 900m), (sunny.Days, sunny.Average));
+    }
 }

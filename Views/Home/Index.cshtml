@@ -5,8 +5,37 @@
 
 @* 今日概況（v35，店長首頁）：取代原本重複選單的功能卡片；數字卡片可點進對應頁面，有待處理的事以顏色標出 *@
 <div class="page-header">
-    <h1 class="mb-0">今日概況</h1>
+    <div class="d-flex align-items-center gap-2">
+        <h1 class="mb-0">今日概況</h1>
+        <partial name="_PageHelpToggle" />
+    </div>
     <p class="text-muted mb-0">營業日 @Model.BusinessDate.ToString("yyyy-MM-dd")（06:00 切換）</p>
+</div>
+@await Html.PartialAsync("_PageHelp", new[]
+{
+    "<strong>節日與活動提醒</strong>列出今天與明天的節日（政府放假日、情人節等）和已登記的活動；沒有的日子不顯示。",
+    "<strong>去年／上次營收</strong>：國定假日與不放假節日（尾牙季除外）找 300～400 天前的同名節日；活動找該日之前最近一次有同標籤的日子。兩者都取該日最後一次日結的總營收（含外送），找不到就不顯示。",
+    "<strong>登記活動</strong>可先登記今天或之後的活動，提醒才會出現。"
+})
+
+@if (Model.CalendarWarning is not null)
+{
+    <div class="alert alert-warning">@Model.CalendarWarning</div>
+}
+
+@* 節日與活動提醒（v45）：沒有提醒時只留「登記活動」按鈕 *@
+<div class="card mb-3">
+    <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div>
+            @foreach (var reminder in Model.Reminders)
+            {
+                <div>
+                    <span class="fw-bold">@reminder.Label：</span>@string.Join(" · ", reminder.Items.Select(i => i.Reference is null ? i.Name : $"{i.Name} · {i.Reference}"))
+                </div>
+            }
+        </div>
+        <a asp-controller="Event" asp-action="Index" class="btn btn-outline-primary">登記活動</a>
+    </div>
 </div>
 
 @if (!Model.PreviousDayClosed)

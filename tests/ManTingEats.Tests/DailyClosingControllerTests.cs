@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Xunit;
 using static ManTingEats.Tests.OrderControllerTestHost;
@@ -80,7 +81,7 @@ public sealed class DailyClosingControllerTests : IDisposable
             await CreateController(configuredOpeningCash).Index(date)).Model);
 
     private static CloseDayCommand Command(decimal counted, decimal opening = 15000m, string? note = null, DateTime? date = null) =>
-        new(date ?? Today, opening, counted, note);
+        new(date ?? Today, opening, counted, note, Weather: Weather.Sunny);
 
     private List<DailyClosing> LoadClosings()
     {
@@ -394,6 +395,121 @@ public sealed class DailyClosingControllerTests : IDisposable
         Assert.Equal(expectedValid, isValid);
     }
 
+    // ── 天氣、體感、活動（v45） ─────────────────────────────────
+
+    private DayInfo? LoadDayInfo(DateTime date)
+    {
+        using var db = _host.CreateDbContext();
+        return db.DayInfos.Include(d => d.EventTags).SingleOrDefault(d => d.BusinessDate == date);
+    }
+
+    [Fact]
+    public async Task Close_WithoutWeather_IsRejected()
+    {
+        // 單元測試直接呼叫 Action 不會跑模型驗證，這裡先照 MVC 繫結的做法驗證建構子參數上的 Required，再交給 Action
+        var command = Command(counted: 15000m) with { Weather = null };
+        var parameter = typeof(CloseDayCommand).GetConstructors().Single().GetParameters().Single(p => p.Name == "Weather");
+        var required = Assert.Single(parameter.GetCustomAttributes<System.ComponentModel.DataAnnotations.RequiredAttribute>());
+        Assert.Equal("請選擇天氣", required.ErrorMessage);
+        Assert.False(required.IsValid(command.Weather));
+
+        var controller = CreateController();
+        controller.ModelState.AddModelError("Form.Weather", required.ErrorMessage!);
+        var result = await controller.Close(command);
+
+        Assert.IsType<ViewResult>(result);
+        Assert.True(controller.ModelState.ContainsKey("Form.Weather"));
+        Assert.Empty(LoadClosings());
+    }
+
+    [Fact]
+    public async Task Close_SavesWeatherFeelAndTagsToDayInfo()
+    {
+        var command = Command(counted: 15000m) with { Weather = Weather.Rain, Feel = Feel.Cold, EventTagIds = [1, 2] };
+
+        Assert.IsType<RedirectToActionResult>(await CreateController().Close(command));
+
+        var info = LoadDayInfo(Today)!;
+        Assert.Equal(Weather.Rain, info.Weather);
+        Assert.Equal(Feel.Cold, info.Feel);
+        Assert.Equal([1, 2], info.EventTags.Select(t => t.EventTagId).Order());
+        Assert.Equal(EmployeeId, info.UpdatedByEmployeeId);
+    }
+
+    [Fact]
+    public async Task Index_PrefillsPreRegisteredTags()
+    {
+        using (var db = _host.CreateDbContext())
+        {
+            await DayInfoStore.AddTagsAsync(db, Today, [1], EmployeeId);
+            await db.SaveChangesAsync();
+        }
+
+        var model = await IndexAsync();
+
+        Assert.Equal([1], model.Form.EventTagIds);
+        Assert.Null(model.Form.Weather);
+    }
+
+    [Fact]
+    public async Task Index_Reclose_PrefillsWeatherFromDayInfo()
+    {
+        await CreateController().Close(Command(counted: 15000m) with { Weather = Weather.Typhoon, Feel = Feel.Hot, EventTagIds = [3] });
+
+        var model = await IndexAsync();
+
+        Assert.Equal(Weather.Typhoon, model.Form.Weather);
+        Assert.Equal(Feel.Hot, model.Form.Feel);
+        Assert.Equal([3], model.Form.EventTagIds);
+    }
+
+    [Fact]
+    public async Task Index_TagOptions_IncludeInactiveTagRecordedThatDay()
+    {
+        using (var db = _host.CreateDbContext())
+        {
+            await DayInfoStore.AddTagsAsync(db, Today, [1], EmployeeId);
+            await db.SaveChangesAsync();
+            db.EventTags.Single(t => t.Id == 1).IsActive = false;
+            db.EventTags.Single(t => t.Id == 2).IsActive = false;
+            await db.SaveChangesAsync();
+        }
+
+        var model = await IndexAsync();
+
+        var ids = model.TagOptions.Select(t => t.Id).ToList();
+        Assert.Contains(1, ids);       // 當天已記錄的停用標籤仍列出
+        Assert.DoesNotContain(2, ids); // 沒記錄的停用標籤不列
+        Assert.Equal(model.TagOptions.OrderBy(t => t.SortOrder).Select(t => t.Id), ids);
+    }
+
+    [Fact]
+    public async Task Index_ShowsHolidaysOfBusinessDate()
+    {
+        var model = await IndexAsync(new DateTime(2026, 2, 14));
+
+        Assert.Contains(model.Holidays, h => h.Name == "西洋情人節");
+    }
+
+    [Fact]
+    public async Task Close_Reclose_KeepsInactiveTagWhenResubmitted()
+    {
+        await CreateController().Close(Command(counted: 15000m) with { EventTagIds = [1] });
+        using (var db = _host.CreateDbContext())
+        {
+            db.EventTags.Single(t => t.Id == 1).IsActive = false;
+            db.SaveChanges();
+        }
+
+        // 只改天氣，不算補填外送，仍須填原因
+        Assert.IsType<RedirectToActionResult>(await CreateController().Close(
+            Command(counted: 15000m, note: "改天氣") with { Weather = Weather.Rain, EventTagIds = [1] }));
+
+        var info = LoadDayInfo(Today)!;
+        Assert.Equal(Weather.Rain, info.Weather);
+        Assert.Equal([1], info.EventTags.Select(t => t.EventTagId));
+    }
+
     // ── 日結紀錄 ────────────────────────────────────────────────
 
     [Fact]
@@ -432,6 +548,97 @@ public sealed class DailyClosingControllerTests : IDisposable
         Assert.NotNull(attribute);
         Assert.Null(attribute.Roles);
         Assert.Null(typeof(DailyClosingController).GetMethod(nameof(DailyClosingController.Close))!.GetCustomAttribute<AuthorizeAttribute>());
+    }
+
+    // ── 日結紀錄顯示與事後修改天氣活動（v45） ─────────────────
+
+    [Fact]
+    public async Task History_RowHasDayText()
+    {
+        var date = new DateTime(2026, 2, 14);   // 西洋情人節
+        await CreateController().Close(Command(counted: 15000m, date: date) with { Weather = Weather.Rain, EventTagIds = [1] });
+
+        var result = await CreateController().History();
+
+        var model = Assert.IsType<DailyClosingHistoryViewModel>(Assert.IsType<ViewResult>(result).Model);
+        using var db = _host.CreateDbContext();
+        var info = (await DayInfoStore.LoadAsync(db, date, date))[date];
+        var text = Assert.Single(model.Rows).DayText;
+        Assert.Equal(DayLabels.Summary(info, HolidayCalendar.For(date)), text);
+        Assert.Contains("西洋情人節", text);
+        Assert.Contains(DayLabels.Text(Weather.Rain), text);
+    }
+
+    [Fact]
+    public async Task EditDay_UpdatesDayInfoWithoutTouchingClosing()
+    {
+        await CreateController().Close(Command(counted: 15000m));
+        var before = LoadClosings();
+
+        var result = await CreateController().EditDay(new EditDayInfoCommand(Today, Weather.Typhoon, Feel.Hot, [2]));
+
+        var redirect = Assert.IsType<RedirectToActionResult>(result);
+        Assert.Equal(nameof(DailyClosingController.Details), redirect.ActionName);
+        var info = LoadDayInfo(Today)!;
+        Assert.Equal(Weather.Typhoon, info.Weather);
+        Assert.Equal(Feel.Hot, info.Feel);
+        Assert.Equal([2], info.EventTags.Select(t => t.EventTagId).ToList());
+        var after = LoadClosings();
+        Assert.Equal(before.Select(c => (c.Id, c.Revenue, c.CountedCash)), after.Select(c => (c.Id, c.Revenue, c.CountedCash)));
+    }
+
+    [Fact]
+    public async Task EditDay_WeatherIsOptional()
+    {
+        await CreateController().Close(Command(counted: 15000m));
+
+        await CreateController().EditDay(new EditDayInfoCommand(Today, null, null, []));
+
+        var info = LoadDayInfo(Today)!;
+        Assert.Null(info.Weather);
+        Assert.Null(info.Feel);
+    }
+
+    [Fact]
+    public async Task EditDay_NoClosing_NotFound()
+    {
+        Assert.IsType<NotFoundResult>(await CreateController().EditDay(Today));
+        Assert.IsType<NotFoundResult>(await CreateController().EditDay(new EditDayInfoCommand(Today, Weather.Sunny, null, [])));
+        Assert.Null(LoadDayInfo(Today));
+    }
+
+    [Fact]
+    public async Task EditDay_KeepsInactiveTag()
+    {
+        await CreateController().Close(Command(counted: 15000m) with { EventTagIds = [1] });
+        using (var db = _host.CreateDbContext())
+        {
+            db.EventTags.Single(t => t.Id == 1).IsActive = false;
+            await db.SaveChangesAsync();
+        }
+
+        var get = Assert.IsType<ViewResult>(await CreateController().EditDay(Today));
+        var model = Assert.IsType<EditDayInfoViewModel>(get.Model);
+        Assert.Contains(model.TagOptions, t => t.Id == 1);
+        Assert.Contains(1, model.Form.EventTagIds!);
+
+        await CreateController().EditDay(new EditDayInfoCommand(Today, Weather.Sunny, null, [1]));
+
+        Assert.Contains(LoadDayInfo(Today)!.EventTags, t => t.EventTagId == 1);
+    }
+
+    [Fact]
+    public void EditDay_RequiresManagerRole()
+    {
+        var actions = typeof(DailyClosingController).GetMethods().Where(m => m.Name == nameof(DailyClosingController.EditDay)).ToList();
+
+        Assert.Equal(2, actions.Count);
+        foreach (var action in actions)
+        {
+            var attribute = action.GetCustomAttribute<AuthorizeAttribute>();
+            Assert.NotNull(attribute);
+            Assert.Equal(AppRoles.Manager, attribute.Roles);
+        }
     }
 
     // ── 員工餐成本在日結填（v42） ─────────────────────────

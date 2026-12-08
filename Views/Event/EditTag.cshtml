@@ -1,0 +1,28 @@
+@model ManTingEats.Models.Entities.EventTag
+@{
+    ViewData["Title"] = "編輯活動標籤";
+}
+
+<div class="page-header">
+    <h1>編輯活動標籤</h1>
+</div>
+
+<div class="row">
+    <div class="col-md-5">
+        <div class="card">
+            <div class="card-body">
+                <form asp-action="EditTag" asp-route-id="@Model.Id" method="post">
+                    <div class="mb-3">
+                        <label for="name" class="form-label">標籤名稱</label>
+                        <input id="name" name="name" value="@Model.Name" class="form-control" maxlength="@ManTingEats.Models.Commands.EventTagLimits.MaxNameLength" autofocus />
+                        @* 欄位名稱為 name，ModelState 的鍵不分大小寫，可與 Name 的驗證訊息對上 *@
+                        <span asp-validation-for="Name" class="text-danger"></span>
+                        <div class="form-text">可以加上表情符號，例如「🎪附近活動或廟會」。改名後，已記錄的日子也會跟著顯示新名稱。</div>
+                    </div>
+                    <button type="submit" class="btn btn-primary">儲存</button>
+                    <a asp-action="Index" asp-route-tab="tags" class="btn btn-outline-secondary">取消</a>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>

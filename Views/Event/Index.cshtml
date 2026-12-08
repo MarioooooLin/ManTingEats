@@ -1,0 +1,133 @@
+@model ManTingEats.Models.EventIndexViewModel
+@using ManTingEats.Services
+@{
+    ViewData["Title"] = "活動";
+    var eventsActive = Model.Tab == "events";
+    var activeTags = Model.Tags.Where(t => t.IsActive).ToList();
+    var weekdays = new[] { "日", "一", "二", "三", "四", "五", "六" };
+}
+
+<div class="page-header d-flex justify-content-between align-items-center">
+    <div class="d-flex align-items-center gap-2">
+        <h1 class="mb-0">活動</h1>
+        <partial name="_PageHelpToggle" />
+    </div>
+</div>
+@await Html.PartialAsync("_PageHelp", new[]
+{
+    "分成<strong>未來活動</strong>與<strong>活動標籤</strong>兩頁：先到「活動標籤」準備好標籤，再到「未來活動」選日期、勾標籤登記。",
+    "這裡登記的活動會出現在<strong>首頁提醒</strong>，日結時也會<strong>預先勾好</strong>。",
+    "<strong>停用</strong>的標籤不會出現在快選，但已記錄的日子照常顯示。",
+    "標籤名稱最多 20 字、不可重複；用 ↑ ↓ 調整順序，就是快選的排列順序。"
+})
+
+<ul class="nav nav-pills mb-3">
+    <li class="nav-item">
+        <button class="nav-link @(eventsActive ? "active" : "")" data-bs-toggle="pill" data-bs-target="#tab-events" type="button">未來活動</button>
+    </li>
+    <li class="nav-item">
+        <button class="nav-link @(eventsActive ? "" : "active")" data-bs-toggle="pill" data-bs-target="#tab-tags" type="button">活動標籤</button>
+    </li>
+</ul>
+
+<div class="tab-content">
+    <div class="tab-pane fade @(eventsActive ? "show active" : "")" id="tab-events">
+        <div class="card mb-3">
+            <div class="card-body">
+                <h2 class="h6">登記活動</h2>
+                @if (activeTags.Count == 0)
+                {
+                    <p class="text-muted mb-0">目前沒有啟用中的標籤，請先到「活動標籤」新增或啟用。</p>
+                }
+                else
+                {
+                    <form asp-action="Register" method="post">
+                        <div class="mb-3">
+                            <label for="registerDate" class="form-label">日期</label>
+                            <input id="registerDate" name="Date" type="date" class="form-control" style="max-width: 14rem; min-height: 44px;"
+                                   min="@Model.Today.ToString("yyyy-MM-dd")" max="@QueryDates.MaxDate.ToString("yyyy-MM-dd")" value="@Model.Today.AddDays(1).ToString("yyyy-MM-dd")" required />
+                        </div>
+                        <div class="d-flex flex-wrap gap-2 mb-3">
+                            @foreach (var tag in activeTags)
+                            {
+                                <input type="checkbox" class="btn-check" id="reg-tag-@tag.Id" name="EventTagIds" value="@tag.Id" autocomplete="off" />
+                                <label class="btn btn-outline-primary d-flex align-items-center" style="min-height: 44px;" for="reg-tag-@tag.Id">@tag.Name</label>
+                            }
+                        </div>
+                        <button type="submit" class="btn btn-primary" style="min-height: 44px;">登記</button>
+                    </form>
+                }
+            </div>
+        </div>
+
+        @if (Model.Upcoming.Count == 0)
+        {
+            <p class="text-muted">今天以後還沒有登記的活動。</p>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table table-hover mb-0 align-middle">
+                    <thead>
+                        <tr><th>日期</th><th>活動</th><th>節日（供參考）</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in Model.Upcoming)
+                        {
+                            <tr>
+                                <td class="text-nowrap">@row.Date.ToString("MM/dd")（@weekdays[(int)row.Date.DayOfWeek]）</td>
+                                <td>
+                                    @foreach (var tag in row.Tags)
+                                    {
+                                        <form asp-action="RemoveRegistration" method="post" class="d-inline-block me-1 mb-1">
+                                            <input type="hidden" name="date" value="@row.Date.ToString("yyyy-MM-dd")" />
+                                            <input type="hidden" name="eventTagId" value="@tag.Id" />
+                                            <span class="badge text-bg-secondary fs-6 fw-normal d-inline-flex align-items-center gap-2">
+                                                @tag.Name
+                                                <button type="submit" class="btn btn-sm btn-link text-white p-0 px-2" style="min-height: 44px; min-width: 44px;" aria-label="移除 @tag.Name">✕</button>
+                                            </span>
+                                        </form>
+                                    }
+                                </td>
+                                <td class="text-muted">@(row.Holidays.Count == 0 ? "—" : string.Join(DayLabels.Separator, row.Holidays.Select(h => h.Name)))</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+
+    <div class="tab-pane fade @(eventsActive ? "" : "show active")" id="tab-tags">
+        <form asp-action="CreateTag" method="post" class="d-flex gap-2 mb-3">
+            <input name="name" class="form-control" style="max-width: 20rem; min-height: 44px;" maxlength="@ManTingEats.Models.Commands.EventTagLimits.MaxNameLength" placeholder="新標籤名稱" aria-label="新標籤名稱" required />
+            <button type="submit" class="btn btn-primary text-nowrap" style="min-height: 44px;">+ 新增標籤</button>
+        </form>
+        <div class="table-responsive">
+            <table class="table table-hover mb-0 align-middle">
+                <tbody>
+                    @for (var i = 0; i < Model.Tags.Count; i++)
+                    {
+                        var tag = Model.Tags[i];
+                        <tr class="@(tag.IsActive ? "" : "text-muted")">
+                            <td class="text-nowrap" style="width: 1%;">
+                                <form asp-action="MoveTag" asp-route-id="@tag.Id" asp-route-direction="-1" method="post" class="d-inline">
+                                    <button type="submit" class="btn btn-sm btn-outline-secondary" style="min-height: 44px; min-width: 44px;" aria-label="上移" disabled="@(i == 0)">↑</button>
+                                </form>
+                                <form asp-action="MoveTag" asp-route-id="@tag.Id" asp-route-direction="1" method="post" class="d-inline">
+                                    <button type="submit" class="btn btn-sm btn-outline-secondary" style="min-height: 44px; min-width: 44px;" aria-label="下移" disabled="@(i == Model.Tags.Count - 1)">↓</button>
+                                </form>
+                            </td>
+                            <td><a asp-action="EditTag" asp-route-id="@tag.Id" class="row-link-title">@tag.Name</a>@(tag.IsActive ? "" : "（已停用）")</td>
+                            <td class="text-end text-nowrap">
+                                <form asp-action="ToggleTag" asp-route-id="@tag.Id" method="post" class="d-inline">
+                                    <button type="submit" class="btn btn-sm btn-outline-secondary" style="min-height: 44px;">@(tag.IsActive ? "停用" : "啟用")</button>
+                                </form>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>

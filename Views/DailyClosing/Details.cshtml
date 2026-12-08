@@ -6,8 +6,25 @@
 }
 
 <div class="page-header d-flex justify-content-between align-items-center">
-    <h1 class="mb-0">@businessDate.ToString("yyyy-MM-dd") 日結</h1>
+    <div class="d-flex align-items-center gap-2">
+        <h1 class="mb-0">@businessDate.ToString("yyyy-MM-dd") 日結</h1>
+        <partial name="_PageHelpToggle" />
+    </div>
     <a asp-action="History" class="btn btn-outline-secondary">返回日結紀錄</a>
+</div>
+@await Html.PartialAsync("_PageHelp", new[]
+{
+    "<strong>修改天氣與活動</strong>不必重新日結，也不影響任何金額。",
+    "同一營業日重新日結多次時，上方的天氣與活動只有一份，以最後記錄的為準。"
+})
+
+@* 天氣、節日、活動（v45）：節日由系統依日期帶出；舊日結沒有天氣時可事後補記 *@
+<div class="card mb-3">
+    <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-2">
+        @{ var dayText = (string?)ViewData["DayText"]; }
+        <div><span class="text-muted">天氣／節日／活動：</span>@(string.IsNullOrEmpty(dayText) ? "未記錄" : dayText)</div>
+        <a asp-action="EditDay" asp-route-date="@businessDate.ToString("yyyy-MM-dd")" class="btn btn-outline-primary">修改天氣與活動</a>
+    </div>
 </div>
 
 @if (Model.Count > 1)

@@ -70,7 +70,9 @@ public class HomeController : Controller
             OpenOrderAmount = openAmounts.Sum(),
             PendingPrintOrderCount = await _db.Orders.CountAsync(o => o.Status == OrderStatus.Open && o.Items.Any(i => !i.IsPrinted)),
             ExpenseTotal = expenses.Sum(),
-            PreviousDayClosed = await _db.DailyClosings.AnyAsync(c => c.BusinessDate == previousDay)
+            PreviousDayClosed = await _db.DailyClosings.AnyAsync(c => c.BusinessDate == previousDay),
+            Reminders = await DayReminders.BuildAsync(_db, today),
+            CalendarWarning = DayReminders.CalendarWarning(today)
         });
     }
 

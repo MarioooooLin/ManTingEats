@@ -1,4 +1,5 @@
 using ManTingEats.Models.Enums;
+using ManTingEats.Services;
 
 namespace ManTingEats.Models;
 
@@ -68,6 +69,11 @@ public sealed class ReportViewModel
 
     /// <summary>占品項銷售總額的比例（0～1）；期間沒有銷售時為 0，不除以 0。</summary>
     public decimal ShareOf(decimal amount) => ItemSalesTotal == 0 ? 0 : amount / ItemSalesTotal;
+
+    /// <summary>「天氣、節日與活動」比較的各條件列（v45）。</summary>
+    public IReadOnlyList<ImpactRow> ImpactRows { get; init; } = [];
+    /// <summary>區間內有日結的日子的平均營業額；沒有日結時為 null。</summary>
+    public decimal? ImpactOverallAverage { get; init; }
 
     public ItemSort AddOnSort { get; init; } = ItemSort.AmountDesc;
     /// <summary>加料銷售總額，加料占比的分母（與品項分開計算）。</summary>

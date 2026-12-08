@@ -89,4 +89,149 @@ public sealed class HomeControllerTests : IDisposable
         Assert.Equal([4, 2], model.TodayReservations.Select(r => r.PartySize));
         Assert.Equal(6, model.TodayReservationPartySize);
     }
+
+    // ---- v45：首頁提醒 ----
+
+    private static readonly DateTime FixedToday = new(2027, 2, 13);   // 明天 2/14 西洋情人節
+
+    private void SeedClosing(DateTime date, decimal revenue, decimal delivery = 0m)
+    {
+        using var db = _host.CreateDbContext();
+        db.DailyClosings.Add(new DailyClosing { BusinessDate = date, Revenue = revenue, UberEatsSales = delivery, ClosedByEmployeeId = EmployeeId });
+        db.SaveChanges();
+    }
+
+    private void SeedDayTag(DateTime date, int tagId)
+    {
+        using var db = _host.CreateDbContext();
+        db.DayInfos.Add(new DayInfo { BusinessDate = date, EventTags = [new DayInfoEventTag { EventTagId = tagId }] });
+        db.SaveChanges();
+    }
+
+    [Fact]
+    public async Task Reminders_TodayTagWithLastReference()
+    {
+        var today = new DateTime(2027, 3, 10);
+        SeedDayTag(today, 1);
+        SeedDayTag(today.AddDays(-30), 1);
+        SeedClosing(today.AddDays(-30), 9000m, 800m);   // 含外送 → 9,800
+
+        using var db = _host.CreateDbContext();
+        var reminders = await DayReminders.BuildAsync(db, today);
+
+        var item = Assert.Single(Assert.Single(reminders).Items);
+        Assert.Equal("今天", reminders[0].Label);
+        Assert.Equal("🎪附近活動或廟會", item.Name);
+        Assert.Equal($"上次 {today.AddDays(-30):MM/dd} 營收 $9,800", item.Reference);
+    }
+
+    [Fact]
+    public async Task Reminders_TagWithoutEarlierClosing_ReferenceIsNull()
+    {
+        var today = new DateTime(2027, 3, 10);
+        SeedDayTag(today, 1);
+        SeedDayTag(today.AddDays(-30), 1);   // 有標籤但沒日結
+
+        using var db = _host.CreateDbContext();
+        var reminders = await DayReminders.BuildAsync(db, today);
+
+        Assert.Null(Assert.Single(Assert.Single(reminders).Items).Reference);
+    }
+
+    [Fact]
+    public async Task Reminders_UsesLatestClosingWhenReclosed()
+    {
+        var today = new DateTime(2027, 3, 10);
+        SeedDayTag(today, 1);
+        SeedDayTag(today.AddDays(-30), 1);
+        SeedClosing(today.AddDays(-30), 5000m);
+        SeedClosing(today.AddDays(-30), 12300m);   // Id 較大 = 最後一次日結
+
+        using var db = _host.CreateDbContext();
+        var reminders = await DayReminders.BuildAsync(db, today);
+
+        Assert.EndsWith("營收 $12,300", reminders[0].Items[0].Reference);
+    }
+
+    [Fact]
+    public async Task Reminders_FestivalLastYearReference()
+    {
+        SeedClosing(new DateTime(2026, 2, 14), 7700m);
+
+        using var db = _host.CreateDbContext();
+        var reminders = await DayReminders.BuildAsync(db, FixedToday);
+
+        var tomorrow = reminders.Single(r => r.Label == "明天");
+        var valentine = tomorrow.Items.Single(i => i.Name == "西洋情人節");
+        Assert.Equal("去年 $7,700", valentine.Reference);
+    }
+
+    // 在 2027 年找一個日期 d，與 [d-400, d-300] 內某日 e 有同名節日（Name 相同）；e 就是「去年同名」的日子
+    private static (DateTime Date, DateTime LastYear, string Name) FindSameNamePair(Func<Holiday, bool> pick)
+    {
+        for (var d = new DateTime(2027, 1, 1); d.Year == 2027; d = d.AddDays(1))
+        {
+            foreach (var h in HolidayCalendar.For(d).Where(pick))
+            {
+                for (var e = d.AddDays(-400); e <= d.AddDays(-300); e = e.AddDays(1))
+                {
+                    if (HolidayCalendar.For(e).Any(x => x.Name == h.Name))
+                        return (d, e, h.Name);
+                }
+            }
+        }
+        throw new InvalidOperationException("找不到同名節日的配對");
+    }
+
+    [Fact]
+    public async Task Reminders_NoReferenceForLongWeekendAndWeiya()
+    {
+        // 去年確實有同名日子且有日結：連假、尾牙季仍不顯示參考；對照組西洋情人節同樣資料下一定有參考，
+        // 確保測試不是因為「找不到同名日」而空轉
+        var weiya = FindSameNamePair(h => h.Name == "尾牙季");
+        var longWeekend = FindSameNamePair(h => h.Kind == HolidayKind.LongWeekend);
+        foreach (var lastYear in new[] { weiya.LastYear, longWeekend.LastYear })
+            SeedClosing(lastYear, 5000m);
+        SeedClosing(new DateTime(2026, 2, 14), 7700m);
+
+        using var db = _host.CreateDbContext();
+        foreach (var (date, name) in new[] { (weiya.Date, weiya.Name), (longWeekend.Date, longWeekend.Name) })
+        {
+            var items = (await DayReminders.BuildAsync(db, date)).Single(r => r.Label == "今天").Items;
+            Assert.Null(Assert.Single(items, i => i.Name == name).Reference);
+        }
+
+        var control = (await DayReminders.BuildAsync(db, FixedToday)).Single(r => r.Label == "明天").Items;
+        Assert.NotNull(Assert.Single(control, i => i.Name == "西洋情人節").Reference);
+    }
+
+    [Fact]
+    public async Task Reminders_NoReferenceForBuJia()
+    {
+        // 「補假」是各節日補休共用的名稱，去年任一同名日有日結也不該拿來當參考
+        var buJia = FindSameNamePair(h => h.Name == "補假");
+        SeedClosing(buJia.LastYear, 5000m);
+
+        using var db = _host.CreateDbContext();
+        var items = (await DayReminders.BuildAsync(db, buJia.Date)).Single(r => r.Label == "今天").Items;
+        Assert.Null(Assert.Single(items, i => i.Name == "補假").Reference);
+    }
+
+    [Fact]
+    public async Task Reminders_NothingToShow_EmptyList()
+    {
+        using var db = _host.CreateDbContext();
+        var reminders = await DayReminders.BuildAsync(db, new DateTime(2027, 3, 10));   // 平日、無節日、無活動
+
+        Assert.Empty(reminders);
+    }
+
+    [Theory]
+    [InlineData("2030-03-01", "尚無 2030 年政府日曆，放假日不會自動標示")]
+    [InlineData("2027-12-05", "尚無 2028 年政府日曆，請在年底前更新")]
+    [InlineData("2026-12-05", null)]
+    public void CalendarWarning_Cases(string date, string? expected)
+    {
+        Assert.Equal(expected, DayReminders.CalendarWarning(DateTime.Parse(date, System.Globalization.CultureInfo.InvariantCulture)));
+    }
 }

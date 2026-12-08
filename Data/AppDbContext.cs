@@ -24,6 +24,9 @@ public sealed class AppDbContext : DbContext
     public DbSet<QuickNote> QuickNotes => Set<QuickNote>();
     public DbSet<StaffMeal> StaffMeals => Set<StaffMeal>();
     public DbSet<StaffMealItem> StaffMealItems => Set<StaffMealItem>();
+    public DbSet<DayInfo> DayInfos => Set<DayInfo>();
+    public DbSet<EventTag> EventTags => Set<EventTag>();
+    public DbSet<DayInfoEventTag> DayInfoEventTags => Set<DayInfoEventTag>();
 
     // 覆寫帶 acceptAllChangesOnSuccess 的版本：無參數的 SaveChanges／SaveChangesAsync 也會轉呼叫這兩個，一處涵蓋所有存檔路徑
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
@@ -221,6 +224,45 @@ public sealed class AppDbContext : DbContext
                 .HasForeignKey(e => e.MenuItemId)
                 .OnDelete(DeleteBehavior.Restrict);
         });
+        modelBuilder.Entity<DayInfo>(entity =>
+        {
+            // 營業日資訊（v45）：每個營業日一筆；員工只停用不刪，故 Restrict
+            entity.Property(e => e.BusinessDate).HasColumnType("date");
+            entity.HasIndex(e => e.BusinessDate).IsUnique();
+            entity.HasOne(e => e.UpdatedByEmployee)
+                .WithMany()
+                .HasForeignKey(e => e.UpdatedByEmployeeId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<EventTag>(entity =>
+        {
+            entity.Property(e => e.Name).HasMaxLength(20);
+            entity.HasIndex(e => e.Name).IsUnique();
+            // 預設標籤（v45）：Id 固定，日後新增的標籤由資料庫自動編號
+            entity.HasData(
+                new EventTag { Id = 1, Name = "🎪附近活動或廟會", SortOrder = 1 },
+                new EventTag { Id = 2, Name = "🎤演唱會或球賽", SortOrder = 2 },
+                new EventTag { Id = 3, Name = "📚考試週", SortOrder = 3 },
+                new EventTag { Id = 4, Name = "💰發薪日", SortOrder = 4 },
+                new EventTag { Id = 5, Name = "🎉自家促銷", SortOrder = 5 },
+                new EventTag { Id = 6, Name = "👥團體或包場", SortOrder = 6 });
+        });
+
+        modelBuilder.Entity<DayInfoEventTag>(entity =>
+        {
+            entity.HasKey(e => new { e.DayInfoId, e.EventTagId });
+            entity.HasOne(e => e.DayInfo)
+                .WithMany(d => d.EventTags)
+                .HasForeignKey(e => e.DayInfoId)
+                .OnDelete(DeleteBehavior.Cascade);
+            // 標籤只能停用不能刪除，Restrict 防誤刪
+            entity.HasOne(e => e.EventTag)
+                .WithMany()
+                .HasForeignKey(e => e.EventTagId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
         modelBuilder.Entity<Expense>(entity =>
         {
             entity.Property(e => e.Amount).HasPrecision(10, 2);

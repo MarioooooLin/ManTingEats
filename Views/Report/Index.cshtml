@@ -23,7 +23,8 @@
     "<strong>外送</strong>數字來自日結時填寫的 Uber Eats、foodpanda 資料；還沒日結的日子不算，上方會黃色提醒。",
     "<strong>總營業額</strong>＝店內營收＋外送營業額；<strong>淨利</strong>＝店內營收＋外送實收（扣平台抽成後）－支出。",
     "品項表：<strong>店內</strong>、<strong>外送</strong>、<strong>員工餐</strong>是份數，<strong>合計</strong>是三者加總，叫貨時參考；<strong>金額</strong>、<strong>占比</strong>只算店內品項原價，不含加料和折扣。",
-    "員工餐成本在日結頁填，只記錄供參考，不計入支出與淨利；有待填時上方會提醒，點連結到該天日結頁補填。"
+    "員工餐成本在日結頁填，只記錄供參考，不計入支出與淨利；有待填時上方會提醒，點連結到該天日結頁補填。",
+    "<strong>天氣、節日與活動</strong>：只算有日結的日子，營收是日結的總營業額（含外送）；和<strong>整體平均</strong>（區間內有日結的日子的平均）比較。沒填天氣的日子不列入天氣、體感比較，但照樣算在節日、活動與整體平均；天數少於 3 天的列僅供參考。"
 })
 
 <div class="card mb-4">
@@ -271,6 +272,48 @@
     </table>
     </div>
     <div class="card-footer small text-muted">占比為占加料銷售總額（$@Model.AddOnSalesTotal.ToString("F0")）的比例。</div>
+</div>
+
+<div class="card mt-4">
+    @* 天氣、節日與活動比較（v45）：一天可同時符合多個條件，所以各列天數加總會大於總天數 *@
+    <div class="card-header">天氣、節日與活動</div>
+    <div class="table-responsive">
+    <table class="table table-hover mb-0">
+        <thead>
+            <tr>
+                <th>條件</th>
+                <th class="text-end">天數</th>
+                <th class="text-end">平均營收</th>
+                <th class="text-end">和整體平均比</th>
+            </tr>
+        </thead>
+        <tbody>
+            @if (Model.ImpactOverallAverage is null)
+            {
+                <tr><td colspan="4" class="text-muted text-center py-3">此區間沒有日結資料</td></tr>
+            }
+            @foreach (var row in Model.ImpactRows)
+            {
+                <tr>
+                    <td>
+                        @row.Condition
+                        @if (row.SmallSample)
+                        {
+                            <small class="text-muted ms-1">樣本少，僅供參考</small>
+                        }
+                    </td>
+                    <td class="text-end">@row.Days</td>
+                    <td class="text-end">$@row.Average.ToString("F0")</td>
+                    <td class="text-end">@(row.DiffPercent is { } p ? (p > 0 ? "+" + p : p < 0 ? "−" + (-p) : "0") + "%" : "—")</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    </div>
+    @if (Model.ImpactOverallAverage is { } overallAverage)
+    {
+        <div class="card-footer small text-muted">整體平均 $@overallAverage.ToString("F0")（區間內有日結的日子的平均總營業額）。</div>
+    }
 </div>
 
 @section Scripts {

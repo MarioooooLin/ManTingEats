@@ -1,0 +1,28 @@
+@model ManTingEats.Models.EditDayInfoViewModel
+@using ManTingEats.Models
+@{
+    ViewData["Title"] = $"{Model.BusinessDate:yyyy-MM-dd} 修改天氣與活動";
+}
+
+<div class="page-header d-flex justify-content-between align-items-center">
+    <h1 class="mb-0">@Model.BusinessDate.ToString("yyyy-MM-dd") 修改天氣與活動</h1>
+    <a asp-action="Details" asp-route-date="@Model.BusinessDate.ToString("yyyy-MM-dd")" class="btn btn-outline-secondary">返回日結明細</a>
+</div>
+
+@if (Model.Holidays.Count > 0)
+{
+    <p class="fw-semibold">節日：@string.Join("、", Model.Holidays.Select(h => h.Name))（系統自動帶出，不用選）</p>
+}
+
+<div class="card">
+    <div class="card-body">
+        @* 只存天氣、體感與活動，不新增日結、不動金額，所以不需要填原因或重新點收 *@
+        <form asp-action="EditDay" method="post">
+            <input type="hidden" name="BusinessDate" value="@Model.BusinessDate.ToString("yyyy-MM-dd")" />
+            @await Html.PartialAsync("_DayInfoPicker", new DayInfoPickerModel("", Model.Form.Weather, Model.Form.Feel,
+                Model.Form.EventTagIds ?? [], Model.TagOptions, WeatherRequired: false, AllowBlank: true, ShowManageTagsLink: true))
+            <button type="submit" class="btn btn-primary">儲存</button>
+            <a asp-action="Details" asp-route-date="@Model.BusinessDate.ToString("yyyy-MM-dd")" class="btn btn-outline-secondary">取消</a>
+        </form>
+    </div>
+</div>

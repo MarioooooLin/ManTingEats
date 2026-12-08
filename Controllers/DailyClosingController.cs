@@ -119,6 +119,9 @@ public sealed class DailyClosingController : Controller
             ClosedByEmployeeId = CurrentEmployeeId
         };
         _db.DailyClosings.Add(closing);
+        // 天氣、體感、活動與日結同一次存檔，不會日結成功卻漏記當天資訊；
+        // 重新日結也以表單最後送出的內容為準（表單預填的是上次的選擇，沒動就維持原樣）
+        await DayInfoStore.ApplyAsync(_db, businessDate, command.Weather, command.Feel, command.EventTagIds ?? [], CurrentEmployeeId);
         await _db.SaveChangesAsync();
 
         TempData["Success"] = $"已完成 {businessDate:yyyy-MM-dd} 日結，{DifferenceText(closing.Difference)}。";
@@ -143,10 +146,16 @@ public sealed class DailyClosingController : Controller
             .Select(g => new { Date = g.Key, Count = g.Count() })
             .ToDictionaryAsync(g => g.Date, g => g.Count);
 
+        // 天氣、節日、活動（v45）：整頁日期一次查完，不是每列各查一次
+        var dayInfos = dates.Count == 0
+            ? new Dictionary<DateTime, DayInfo>()
+            : await DayInfoStore.LoadAsync(_db, dates.Min(), dates.Max());
+
         return View(new DailyClosingHistoryViewModel
         {
             Page = paged,
-            Rows = paged.Items.Select(c => new DailyClosingHistoryRow(c, counts[c.BusinessDate])).ToList()
+            Rows = paged.Items.Select(c => new DailyClosingHistoryRow(c, counts[c.BusinessDate],
+                DayLabels.Summary(dayInfos.GetValueOrDefault(c.BusinessDate.Date), HolidayCalendar.For(c.BusinessDate)))).ToList()
         });
     }
 
@@ -164,8 +173,63 @@ public sealed class DailyClosingController : Controller
             return NotFound();
         }
 
+        var dayInfo = (await DayInfoStore.LoadAsync(_db, date.Date, date.Date)).GetValueOrDefault(date.Date);
         ViewData["BusinessDate"] = date.Date;
+        ViewData["DayText"] = DayLabels.Summary(dayInfo, HolidayCalendar.For(date.Date));
         return View(closings);
+    }
+
+    [Authorize(Roles = AppRoles.Manager)]
+    public async Task<IActionResult> EditDay(DateTime date)
+    {
+        var businessDate = date.Date;
+        if (!await _db.DailyClosings.AnyAsync(c => c.BusinessDate == businessDate))
+        {
+            return NotFound();
+        }
+
+        var dayInfo = (await DayInfoStore.LoadAsync(_db, businessDate, businessDate)).GetValueOrDefault(businessDate);
+        var tagIds = dayInfo?.EventTags.Select(t => t.EventTagId).Order().ToList() ?? [];
+        return View(await BuildEditDayModelAsync(businessDate, new EditDayInfoCommand(businessDate, dayInfo?.Weather, dayInfo?.Feel, tagIds)));
+    }
+
+    /// <summary>
+    /// 日結後才補記或更正天氣、體感與活動（v45）。只寫 DayInfo，不新增也不修改 DailyClosing，
+    /// 所以不必重新日結、也不影響任何金額；天氣選填，因為舊日結本來就沒有天氣。
+    /// </summary>
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [Authorize(Roles = AppRoles.Manager)]
+    public async Task<IActionResult> EditDay(EditDayInfoCommand command)
+    {
+        var businessDate = command.BusinessDate.Date;
+        if (!await _db.DailyClosings.AnyAsync(c => c.BusinessDate == businessDate))
+        {
+            return NotFound();
+        }
+
+        await DayInfoStore.ApplyAsync(_db, businessDate, command.Weather, command.Feel, command.EventTagIds ?? [], CurrentEmployeeId);
+        await _db.SaveChangesAsync();
+
+        TempData["Success"] = $"已更新 {businessDate:yyyy-MM-dd} 的天氣與活動。";
+        return RedirectToAction(nameof(Details), new { date = businessDate.ToString("yyyy-MM-dd") });
+    }
+
+    private async Task<EditDayInfoViewModel> BuildEditDayModelAsync(DateTime businessDate, EditDayInfoCommand form)
+    {
+        // 與日結頁相同：啟用中的標籤，加上該日已記錄但已停用的，才看得到也能保留
+        var recorded = form.EventTagIds ?? [];
+        var tagOptions = await _db.EventTags
+            .Where(t => t.IsActive || recorded.Contains(t.Id))
+            .OrderBy(t => t.SortOrder).ThenBy(t => t.Id)
+            .ToListAsync();
+        return new EditDayInfoViewModel
+        {
+            BusinessDate = businessDate,
+            Form = form,
+            Holidays = HolidayCalendar.For(businessDate),
+            TagOptions = tagOptions
+        };
     }
 
     /// <summary>差額的文字：正數為多、負數為少，讓點收的人不用自己判斷正負號。</summary>
@@ -268,13 +332,28 @@ public sealed class DailyClosingController : Controller
             .OrderByDescending(c => c.Id)
             .FirstOrDefaultAsync();
 
+        // 天氣、體感與活動（v45）：預填該日已有的資料，包含事先登記的活動與重新日結時上次的選擇
+        var dayInfo = (await DayInfoStore.LoadAsync(_db, businessDate, businessDate)).GetValueOrDefault(businessDate);
+        var recordedTagIds = dayInfo?.EventTags.Select(t => t.EventTagId).Order().ToList() ?? [];
+
         // 外送品項份數重結時沿用上次（v35），與外送金額相同，只需修正有錯的欄位
+        var isFreshForm = form is null;
         form ??= latest is null
             ? new CloseDayCommand(businessDate, _defaultOpeningCash, null, null)
             : new CloseDayCommand(businessDate, latest.OpeningCash, latest.CountedCash, null,
                 latest.UberEatsOrderCount, latest.UberEatsSales, latest.UberEatsPayout,
                 latest.FoodpandaOrderCount, latest.FoodpandaSales, latest.FoodpandaPayout,
                 latest.DeliveryItems.Select(i => new DeliveryItemQuantity(i.MenuItemId, i.UberEatsQuantity, i.FoodpandaQuantity)).ToList());
+        // 只有首次顯示才預填；送出失敗時要保留使用者剛選的（包含刻意取消勾選的）內容
+        if (isFreshForm)
+        {
+            form = form with { Weather = dayInfo?.Weather, Feel = dayInfo?.Feel, EventTagIds = recordedTagIds };
+        }
+
+        var tagOptions = await _db.EventTags
+            .Where(t => t.IsActive || recordedTagIds.Contains(t.Id))
+            .OrderBy(t => t.SortOrder).ThenBy(t => t.Id)
+            .ToListAsync();
 
         // 上架品項＋已填份數的下架品項（例如當天賣完才下架），依點餐頁的分類與品名順序
         var filledIds = (form.DeliveryItems ?? []).Where(i => (i.UberEatsQuantity ?? 0) > 0 || (i.FoodpandaQuantity ?? 0) > 0)
@@ -309,7 +388,9 @@ public sealed class DailyClosingController : Controller
             // 零用金沿用上次日結填的金額（重結時），否則用設定的預設值；外送數字重結時也沿用，只需修正有錯的欄位
             // 實點現金重結時也沿用（v24）：補填外送不必重新點收，現金有出入時再改（表單預設值在上方組好）
             Form = form,
-            DeliveryMenuItems = deliveryMenuItems
+            DeliveryMenuItems = deliveryMenuItems,
+            Holidays = HolidayCalendar.For(businessDate),
+            TagOptions = tagOptions
         };
     }
 

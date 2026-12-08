@@ -11,6 +11,8 @@
     <Compile Remove="tests/**/*.cs" />
     <Content Remove="tests/**/*" />
     <None Remove="tests/**/*" />
+    <!-- 政府辦公日曆資料（每年更新一檔），內嵌進組件，主機不必連外網 -->
+    <EmbeddedResource Include="Data/Holidays/*.json" />
   </ItemGroup>
 
   <ItemGroup>

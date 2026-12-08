@@ -133,6 +133,20 @@ public sealed class ReportController : Controller
             .Select(g => new AddOnSales(g.Key, g.Sum(a => a.Quantity), g.Sum(a => a.UnitPrice * a.Quantity))),
             addOnSort, a => a.Quantity, a => a.Amount, a => a.AddOnName);
 
+        // 天氣、節日與活動比較（v45）：只算有日結的營業日，營收取每日最後一次日結的總營業額（含外送）
+        var dayInfos = await DayInfoStore.LoadAsync(_db, startDate, endDate);
+        var tagOrder = await _db.EventTags.OrderBy(t => t.SortOrder).ThenBy(t => t.Id).Select(t => t.Name).ToListAsync();
+        var impactDays = latestClosings
+            .OrderBy(c => c.BusinessDate)
+            .Select(c =>
+            {
+                dayInfos.TryGetValue(c.BusinessDate.Date, out var info);
+                return new DayFacts(c.BusinessDate.Date, c.TotalSales, info?.Weather, info?.Feel,
+                    HolidayCalendar.For(c.BusinessDate.Date),
+                    info?.EventTags.Where(t => t.EventTag is not null).Select(t => t.EventTag!.Name).ToList() ?? []);
+            })
+            .ToList();
+
         // 未來的營業日還不可能日結，不算進「尚未日結」
         var lastCountableDate = endDate < TaipeiTime.BusinessToday ? endDate : TaipeiTime.BusinessToday;
         var countableDays = Math.Max(0, (lastCountableDate - startDate).Days + 1);
@@ -155,7 +169,9 @@ public sealed class ReportController : Controller
             AddOnRanking = addOnRanking,
             ItemRankingByCategory = itemRankingByCategory,
             ItemSort = sort,
-            AddOnSort = addOnSort
+            AddOnSort = addOnSort,
+            ImpactRows = ImpactAnalysis.Compute(impactDays, tagOrder),
+            ImpactOverallAverage = ImpactAnalysis.OverallAverage(impactDays)
         });
     }
 

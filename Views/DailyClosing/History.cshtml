@@ -22,6 +22,7 @@ else
             <thead>
                 <tr>
                     <th>營業日</th>
+                    <th>天氣／節日／活動</th>
                     <th class="text-end">店內營收</th>
                     <th class="text-end">外送營業額</th>
                     <th class="text-end">支出</th>
@@ -39,6 +40,7 @@ else
                     @* 整列點擊進入當日明細（v26） *@
                     <tr class="row-link" data-href="@Url.Action("Details", new { date = closing.BusinessDate.ToString("yyyy-MM-dd") })">
                         <td><a asp-action="Details" asp-route-date="@closing.BusinessDate.ToString("yyyy-MM-dd")" class="row-link-title">@closing.BusinessDate.ToString("yyyy-MM-dd")</a></td>
+                        <td>@row.DayText</td>
                         <td class="text-end">$@closing.Revenue.ToString("F0")</td>
                         <td class="text-end">$@closing.DeliverySales.ToString("F0")</td>
                         <td class="text-end">$@closing.ExpenseTotal.ToString("F0")</td>
