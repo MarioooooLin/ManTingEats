@@ -13,6 +13,8 @@
     <None Remove="tests/**/*" />
     <!-- 政府辦公日曆資料（每年更新一檔），內嵌進組件，主機不必連外網 -->
     <EmbeddedResource Include="Data/Holidays/*.json" />
+    <!-- 測試可用 internal 入口（如 MobileOrderExpiry 的清除節流），不必為了測試把內部狀態公開 -->
+    <InternalsVisibleTo Include="ManTingEats.Tests" />
   </ItemGroup>
 
   <ItemGroup>

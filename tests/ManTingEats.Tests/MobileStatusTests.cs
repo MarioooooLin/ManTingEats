@@ -9,6 +9,8 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace ManTingEats.Tests;
@@ -195,6 +197,104 @@ public sealed class MobileStatusTests : IDisposable
         await using (var db = _host.CreateDbContext())
             await MobileOrderExpiry.ExpireDueAsync(db, submitted.AddMinutes(10));
         Assert.Equal(MobileOrderStatus.Expired, await StatusOfAsync(id));
+    }
+
+    [Fact]
+    public async Task IpPurgedAfter7Days()
+    {
+        // 規格 §7：IP 只保留 7 天，與逾時同一時機清除；到期超過 7 天的封鎖紀錄一併刪除（Ruling 10）
+        var old = await AddOrderAsync(submittedAt: EveningUtc.AddDays(-7).AddSeconds(-1), status: MobileOrderStatus.Confirmed);
+        var recent = await AddOrderAsync(submittedAt: EveningUtc.AddDays(-7).AddSeconds(1), status: MobileOrderStatus.Confirmed);
+        int keptBlock;
+        await using (var db = _host.CreateDbContext())
+        {
+            await db.MobileOrders.ExecuteUpdateAsync(s => s.SetProperty(o => o.IpAddress, "1.2.3.4"));
+            var stale = new MobileOrderBlock { Kind = MobileBlockKind.Ip, ValueHash = "a", ExpiresAt = EveningUtc.AddDays(-7).AddSeconds(-1), CreatedByEmployeeId = OrderControllerTestHost.EmployeeId, CreatedAt = EveningUtc.AddDays(-8) };
+            var kept = new MobileOrderBlock { Kind = MobileBlockKind.Device, ValueHash = "b", ExpiresAt = EveningUtc.AddDays(-6), CreatedByEmployeeId = OrderControllerTestHost.EmployeeId, CreatedAt = EveningUtc.AddDays(-7) };
+            db.MobileOrderBlocks.AddRange(stale, kept);
+            await db.SaveChangesAsync();
+            keptBlock = kept.Id;
+        }
+
+        // 用獨立的節流狀態：程序共用的那份可能已被其他平行測試用掉這一小時的額度
+        await using (var db = _host.CreateDbContext())
+            await MobileOrderExpiry.ExpireDueAsync(db, EveningUtc, new MobileOrderExpiry.PurgeThrottle(), NullLogger.Instance);
+
+        await using (var db = _host.CreateDbContext())
+        {
+            Assert.Null((await db.MobileOrders.SingleAsync(o => o.Id == old)).IpAddress);
+            Assert.Equal("1.2.3.4", (await db.MobileOrders.SingleAsync(o => o.Id == recent)).IpAddress);
+            Assert.Equal([keptBlock], await db.MobileOrderBlocks.Select(b => b.Id).ToListAsync());
+        }
+    }
+
+    private async Task<string?> IpOfAsync(int id)
+    {
+        await using var db = _host.CreateDbContext();
+        return (await db.MobileOrders.SingleAsync(o => o.Id == id)).IpAddress;
+    }
+
+    private async Task SetIpAsync(int id, string ip)
+    {
+        await using var db = _host.CreateDbContext();
+        await db.MobileOrders.Where(o => o.Id == id).ExecuteUpdateAsync(s => s.SetProperty(o => o.IpAddress, ip));
+    }
+
+    [Fact]
+    public async Task IpPurge_ThrottledToOncePerHour()
+    {
+        // Ruling 11：清除至多每小時一次，不隨提醒每 10 秒輪詢都跑全表 UPDATE/DELETE
+        var throttle = new MobileOrderExpiry.PurgeThrottle();
+        var id = await AddOrderAsync(submittedAt: EveningUtc.AddDays(-8), status: MobileOrderStatus.Confirmed);
+        await SetIpAsync(id, "1.2.3.4");
+        await using (var db = _host.CreateDbContext())
+            await MobileOrderExpiry.ExpireDueAsync(db, EveningUtc, throttle, NullLogger.Instance);
+        Assert.Null(await IpOfAsync(id));
+
+        // 1 小時內再呼叫：不清除（逾時照常處理）
+        await SetIpAsync(id, "1.2.3.4");
+        var due = await AddOrderAsync(submittedAt: EveningUtc.AddMinutes(49));
+        await using (var db = _host.CreateDbContext())
+            Assert.Equal(1, await MobileOrderExpiry.ExpireDueAsync(db, EveningUtc.AddMinutes(59), throttle, NullLogger.Instance));
+        Assert.Equal("1.2.3.4", await IpOfAsync(id));
+        Assert.Equal(MobileOrderStatus.Expired, await StatusOfAsync(due));
+
+        // 滿 1 小時後：再清除
+        await using (var db = _host.CreateDbContext())
+            await MobileOrderExpiry.ExpireDueAsync(db, EveningUtc.AddMinutes(60), throttle, NullLogger.Instance);
+        Assert.Null(await IpOfAsync(id));
+    }
+
+    private sealed class ListLogger : ILogger
+    {
+        public List<(LogLevel Level, Exception? Exception)> Entries { get; } = new();
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Entries.Add((logLevel, exception));
+    }
+
+    [Fact]
+    public async Task IpPurgeFailure_LogsWarning_ExpiryStillApplied()
+    {
+        // Ruling 12：清除失敗只記 Warning，佇列、提醒、狀態頁照常；逾時已先提交不受影響，下次呼叫會重試清除
+        var due = await AddOrderAsync(submittedAt: EveningUtc.AddMinutes(-11));
+        await using (var db = _host.CreateDbContext())
+            await db.Database.ExecuteSqlRawAsync("DROP TABLE MobileOrderBlocks");   // 讓刪除過期封鎖那一步失敗
+        var throttle = new MobileOrderExpiry.PurgeThrottle();
+        var logger = new ListLogger();
+
+        await using (var db = _host.CreateDbContext())
+            Assert.Equal(1, await MobileOrderExpiry.ExpireDueAsync(db, EveningUtc, throttle, logger));
+        Assert.Equal(MobileOrderStatus.Expired, await StatusOfAsync(due));
+        var entry = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.NotNull(entry.Exception);
+
+        // 失敗不記為已清除：1 小時內再呼叫仍會重試（再記一次 Warning）
+        await using (var db = _host.CreateDbContext())
+            await MobileOrderExpiry.ExpireDueAsync(db, EveningUtc.AddMinutes(1), throttle, logger);
+        Assert.Equal(2, logger.Entries.Count);
     }
 
     [Fact]

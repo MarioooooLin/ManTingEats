@@ -40,7 +40,7 @@ public sealed class MobileQueueTests : IDisposable
         var db = _host.CreateDbContext();
         return new MobileQueueController(db,
             new MobileOrderConfirmer(db, new OrderItemFactory(db), new OrderCreator(db, NullLogger<OrderCreator>.Instance), NullLogger<MobileOrderConfirmer>.Instance),
-            new MobileOrderSettings(db, new EphemeralDataProtectionProvider()), new FixedTime(_now))
+            new MobileOrderSettings(db, new EphemeralDataProtectionProvider()), new FixedTime(_now), NullLogger<MobileQueueController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = http },
             TempData = new TempDataDictionary(http, new NullTempDataProvider())
@@ -301,5 +301,59 @@ public sealed class MobileQueueTests : IDisposable
         var order = await db.MobileOrders.AsNoTracking().SingleAsync(o => o.Id == id);
 
         Assert.Equal("2026-12-08T11:30:00.000Z", MobileQueueViewModel.ExpiresAtIso(order));
+    }
+
+    private int AddAt(DateTime at, string deviceId, string? ip, MobileOrderStatus status = MobileOrderStatus.Pending)
+    {
+        using var db = _host.CreateDbContext();
+        var order = new MobileOrder
+        {
+            Channel = OrderChannel.DineIn, Status = status, SubmittedAt = at, ExpiresAt = at + MobileOrderLimits.DineInTimeout,
+            BusinessDate = TaipeiTime.BusinessDateOfUtc(at), DeviceHash = MobileDevice.Hash(deviceId), IpAddress = ip,
+            KeyVersion = 1, TotalAmount = 100m,
+        };
+        db.MobileOrders.Add(order);
+        db.SaveChanges();
+        return order.Id;
+    }
+
+    [Fact]
+    public async Task RiskFlags_DeletedToday_SameIpBurst()
+    {
+        var now = InHoursUtc;
+        // 手機 A 今天被店家刪過單 → 標示；手機 B 被刪的是前一個營業日 → 不標；手機 C 只有自己取消、逾時 → 不標
+        AddAt(now.AddMinutes(-60), "devA", null, MobileOrderStatus.StoreDeleted);
+        var a = AddAt(now.AddMinutes(-2), "devA", null);
+        AddAt(now.AddDays(-1), "devB", null, MobileOrderStatus.StoreDeleted);
+        var b = AddAt(now.AddMinutes(-2), "devB", null);
+        AddAt(now.AddMinutes(-30), "devC", null, MobileOrderStatus.CustomerCancelled);
+        AddAt(now.AddMinutes(-40), "devC", null, MobileOrderStatus.Expired);
+        var c = AddAt(now.AddMinutes(-2), "devC", null);
+
+        // IP 1.1.1.1：9、5、1 分鐘前各一張（含已逾時的，不分狀態，與送出頻率限制同算法）→ 同一個 10 分鐘內 3 張，兩張待確認都標示
+        var burstFirst = AddAt(now.AddMinutes(-9), "devD", "1.1.1.1");
+        AddAt(now.AddMinutes(-5), "devE", "1.1.1.1", MobileOrderStatus.Expired);
+        var burstLast = AddAt(now.AddMinutes(-1), "devF", "1.1.1.1");
+        // IP 2.2.2.2：25、12、1 分鐘前，任何 10 分鐘內都不到 3 張 → 不標
+        AddAt(now.AddMinutes(-25), "devG", "2.2.2.2", MobileOrderStatus.Confirmed);
+        AddAt(now.AddMinutes(-12), "devG", "2.2.2.2", MobileOrderStatus.Confirmed);
+        var spread = AddAt(now.AddMinutes(-1), "devG", "2.2.2.2");
+        // 沒有 IP（取不到或已清除）的單不互相算成同一來源
+        var noIp1 = AddAt(now.AddMinutes(-3), "devH", null);
+        var noIp2 = AddAt(now.AddMinutes(-3), "devI", null);
+        var noIp3 = AddAt(now.AddMinutes(-3), "devJ", null);
+
+        var model = ModelOf(await InvokeQueueAsync(now, withKey: true));
+        IReadOnlyList<string> Flags(int id) => model.RiskFlags(model.Orders.Single(o => o.Id == id));
+
+        Assert.Equal(["這支手機今天被刪過單"], Flags(a));
+        Assert.Empty(Flags(b));
+        Assert.Empty(Flags(c));
+        Assert.Equal(["同 IP 10 分鐘內多張"], Flags(burstFirst));
+        Assert.Equal(["同 IP 10 分鐘內多張"], Flags(burstLast));
+        Assert.Empty(Flags(spread));
+        Assert.Empty(Flags(noIp1));
+        Assert.Empty(Flags(noIp2));
+        Assert.Empty(Flags(noIp3));
     }
 }

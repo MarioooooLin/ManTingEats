@@ -162,7 +162,17 @@
                     var fresh = holder.querySelector('#mobile-queue');
                     var current = document.getElementById('mobile-queue');
                     if (fresh && current) {
+                        // 刪除表單的封鎖勾選（v44.3）是店員正在決定的事，新單進來重繪不可悄悄還原成預設：
+                        // 先記下目前勾選（鍵 = 表單 id + 欄位名），重繪後套回仍存在的同一張單；已消失的單就不管
+                        var checks = {};
+                        current.querySelectorAll('input[form^="mobile-delete-"]').forEach(function (el) {
+                            checks[el.getAttribute('form') + '|' + el.name] = el.checked;
+                        });
                         current.replaceWith(fresh);
+                        fresh.querySelectorAll('input[form^="mobile-delete-"]').forEach(function (el) {
+                            var key = el.getAttribute('form') + '|' + el.name;
+                            if (Object.prototype.hasOwnProperty.call(checks, key)) el.checked = checks[key];
+                        });
                         updateCountdowns();
                         queueCount = target;
                     }

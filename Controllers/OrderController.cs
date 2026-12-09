@@ -693,6 +693,29 @@ public sealed class OrderController : Controller
         // 資料庫不留紀錄，因此在伺服器日誌記下操作者與內容，有疑問時可查
         _logger.LogInformation("員工 {EmployeeId} 取消未成立訂單 {OrderId}（單號 #{DailyNumber}，{ItemCount} 項品項），已刪除",
             CurrentEmployeeId, order.Id, order.DailyNumber, order.Items.Count);
+
+        // 手機確認不自動出單（v44.1），轉成的訂單也可能在此被取消；點單的 ResultOrderId／TargetOrderId 外鍵為 Restrict，
+        // 不先放掉會存檔失敗（v44.3）。同一次存檔內：轉成這張單的點單、仍待確認的加點都視為店家刪除，顧客狀態頁顯示「店家未受理」；
+        // 已非待確認的加點（逾時、顧客取消）只放掉外鍵，狀態保留
+        var mobileOrders = await _db.MobileOrders
+            .Where(m => m.ResultOrderId == orderId || m.TargetOrderId == orderId)
+            .ToListAsync();
+        foreach (var mobile in mobileOrders)
+        {
+            if (mobile.ResultOrderId == orderId || mobile.Status == MobileOrderStatus.Pending)
+            {
+                mobile.Status = MobileOrderStatus.StoreDeleted;
+                mobile.DeletedByEmployeeId = CurrentEmployeeId;
+            }
+            if (mobile.ResultOrderId == orderId) mobile.ResultOrderId = null;
+            if (mobile.TargetOrderId == orderId) mobile.TargetOrderId = null;
+        }
+        if (mobileOrders.Count > 0)
+        {
+            _logger.LogInformation("取消訂單 {OrderId}（單號 #{DailyNumber}）連帶處理手機點單 {MobileOrderIds}",
+                order.Id, order.DailyNumber, string.Join(", ", mobileOrders.Select(m => m.Id)));
+        }
+
         _db.Orders.Remove(order);
         try
         {

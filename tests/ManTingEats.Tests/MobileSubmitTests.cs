@@ -1,3 +1,4 @@
+using System.Net;
 using System.Security.Claims;
 using ManTingEats.Controllers;
 using ManTingEats.Models;
@@ -68,13 +69,14 @@ public sealed class MobileSubmitTests : IDisposable
         public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } = null!;
     }
 
-    private MobileController Create(string deviceId = "dev1", DateTime? now = null)
+    private MobileController Create(string deviceId = "dev1", DateTime? now = null, string? ip = null)
     {
         var time = new FixedTime(now ?? EveningUtc);
         var device = new MobileDevice(_dp, time);
         var cookie = device.Protect(new MobileDeviceTicket(deviceId, 1, NextBusinessDayUtc));
         var http = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity()) };
         http.Request.Headers.Cookie = $"{MobileDevice.CookieName}={Uri.EscapeDataString(cookie)}";
+        if (ip is not null) http.Connection.RemoteIpAddress = IPAddress.Parse(ip);
         var db = _host.CreateDbContext();
         return new MobileController(new MobileOrderSettings(db, new EphemeralDataProtectionProvider()), device, time, new TestEnv(), new MobileOrderBuilder(db), db)
         {
@@ -88,8 +90,8 @@ public sealed class MobileSubmitTests : IDisposable
 
     private static MobileSubmitCommand Cmd(OrderChannel ch, params MobileSubmitItem[] items) => new(ch, items.ToList());
 
-    private async Task<IActionResult> Submit(MobileSubmitCommand cmd, string deviceId = "dev1", DateTime? now = null) =>
-        await Create(deviceId, now).Submit(cmd);
+    private async Task<IActionResult> Submit(MobileSubmitCommand cmd, string deviceId = "dev1", DateTime? now = null, string? ip = null) =>
+        await Create(deviceId, now, ip).Submit(cmd);
 
     private static string? Error(IActionResult r) => Assert.IsType<ViewResult>(r).Model is MobileMenuViewModel m ? m.Error : null;
 
@@ -369,6 +371,82 @@ public sealed class MobileSubmitTests : IDisposable
         Assert.Equal("目前點單較多，請到櫃台點餐", Error(r));
         await using var check = _host.CreateDbContext();
         Assert.Equal(15, await check.MobileOrders.CountAsync());
+    }
+
+    [Fact]
+    public async Task Submit_SixthFromSameIpIn10Min_Rejected()
+    {
+        // 每張用不同手機，避開「同手機 3 張」上限，只驗 IP 頻率
+        for (var i = 0; i < MobileOrderLimits.MaxSubmitsPerIp; i++)
+            Assert.IsType<RedirectToActionResult>(await Submit(Cmd(OrderChannel.DineIn, Item()), deviceId: $"ip{i}",
+                now: EveningUtc.AddMinutes(i), ip: "203.0.113.7"));
+
+        var r = await Submit(Cmd(OrderChannel.DineIn, Item()), deviceId: "ip-sixth", now: EveningUtc.AddMinutes(9), ip: "203.0.113.7");
+        Assert.Equal("送出太頻繁，請稍後再試或洽櫃台", Error(r));
+        await using (var db = _host.CreateDbContext())
+            Assert.Equal(5, await db.MobileOrders.CountAsync());
+
+        // 顧客取消、逾時、已確認的點單一樣算：限制的是「送出」次數，送完再取消不能繞過
+        await using (var db = _host.CreateDbContext())
+            await db.MobileOrders.ExecuteUpdateAsync(s => s.SetProperty(o => o.Status, MobileOrderStatus.CustomerCancelled));
+        Assert.Equal("送出太頻繁，請稍後再試或洽櫃台",
+            Error(await Submit(Cmd(OrderChannel.DineIn, Item()), deviceId: "ip-sixth", now: EveningUtc.AddMinutes(9), ip: "203.0.113.7")));
+
+        // 別的 IP 不受影響；IPv4-mapped IPv6（雙堆疊連線時 RemoteIpAddress 可能是這種形式）視同原本的 IPv4
+        Assert.IsType<RedirectToActionResult>(await Submit(Cmd(OrderChannel.DineIn, Item()), deviceId: "ip-other", now: EveningUtc.AddMinutes(9), ip: "203.0.113.8"));
+        Assert.Equal("送出太頻繁，請稍後再試或洽櫃台",
+            Error(await Submit(Cmd(OrderChannel.DineIn, Item()), deviceId: "ip-mapped", now: EveningUtc.AddMinutes(9), ip: "::ffff:203.0.113.7")));
+    }
+
+    [Fact]
+    public async Task Ipv6_SamePrefix64_CountedTogether()
+    {
+        // 同一 /64 的不同位址視為同一來源：IPv6 手機會自動輪換後 64 位元（隱私擴充），以完整位址計算形同沒有限制
+        Assert.Equal(MobileIp.Normalize(IPAddress.Parse("2001:db8:1:2::1")), MobileIp.Normalize(IPAddress.Parse("2001:db8:1:2:aaaa:bbbb:cccc:dddd")));
+        Assert.NotEqual(MobileIp.Normalize(IPAddress.Parse("2001:db8:1:2::1")), MobileIp.Normalize(IPAddress.Parse("2001:db8:1:3::1")));
+
+        for (var i = 0; i < MobileOrderLimits.MaxSubmitsPerIp; i++)
+            Assert.IsType<RedirectToActionResult>(await Submit(Cmd(OrderChannel.DineIn, Item()), deviceId: $"v6-{i}",
+                ip: $"2001:db8:1:2:{i + 1:x}::{i + 10:x}"));
+
+        var r = await Submit(Cmd(OrderChannel.DineIn, Item()), deviceId: "v6-sixth", ip: "2001:db8:1:2:ffff:ffff:ffff:ffff");
+        Assert.Equal("送出太頻繁，請稍後再試或洽櫃台", Error(r));
+
+        // 相鄰的 /64 是另一個來源
+        Assert.IsType<RedirectToActionResult>(await Submit(Cmd(OrderChannel.DineIn, Item()), deviceId: "v6-other", ip: "2001:db8:1:3::1"));
+    }
+
+    [Fact]
+    public async Task Submit_AfterWindow_Allowed()
+    {
+        for (var i = 0; i < MobileOrderLimits.MaxSubmitsPerIp; i++)
+            Assert.IsType<RedirectToActionResult>(await Submit(Cmd(OrderChannel.DineIn, Item()), deviceId: $"w{i}", ip: "198.51.100.1"));
+
+        // 差 1 秒滿 10 分鐘：仍在視窗內
+        Assert.Equal("送出太頻繁，請稍後再試或洽櫃台",
+            Error(await Submit(Cmd(OrderChannel.DineIn, Item()), deviceId: "w-late", now: EveningUtc.AddMinutes(10).AddSeconds(-1), ip: "198.51.100.1")));
+        // 滿 10 分鐘，先前那批已不在視窗內
+        Assert.IsType<RedirectToActionResult>(await Submit(Cmd(OrderChannel.DineIn, Item()), deviceId: "w-late", now: EveningUtc.AddMinutes(10), ip: "198.51.100.1"));
+    }
+
+    [Fact]
+    public void MobileIp_Normalize_Keys()
+    {
+        Assert.Equal("203.0.113.7", MobileIp.Normalize(IPAddress.Parse("203.0.113.7")));
+        Assert.Equal("203.0.113.7", MobileIp.Normalize(IPAddress.Parse("::ffff:203.0.113.7")));
+        Assert.Equal("2001:db8:1:2::/64", MobileIp.Normalize(IPAddress.Parse("2001:db8:1:2:aaaa:bbbb:cccc:dddd")));
+        // 取不到來源位址（測試環境、Unix socket）時回空字串：呼叫端不做 IP 限制、也不存 IP
+        Assert.Equal("", MobileIp.Normalize(null));
+        // 最長的 /64 鍵也放得進 IpAddress 欄位（長度 45）
+        Assert.True(MobileIp.Normalize(IPAddress.Parse("ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff")).Length <= 45);
+    }
+
+    [Fact]
+    public async Task Submit_StoresNormalizedIpKey()
+    {
+        // 存正規化鍵，頻率才能直接在資料庫比對（IPv6 同 /64 合併）；空鍵存 null
+        Assert.IsType<RedirectToActionResult>(await Submit(Cmd(OrderChannel.DineIn, Item()), ip: "2001:db8:1:2:aaaa:bbbb:cccc:dddd"));
+        Assert.Equal("2001:db8:1:2::/64", (await LoadSingleAsync()).IpAddress);
     }
 
     [Fact]

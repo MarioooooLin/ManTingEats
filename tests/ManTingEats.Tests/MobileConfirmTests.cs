@@ -315,6 +315,48 @@ public sealed class MobileConfirmTests : IDisposable
     }
 
     /// <summary>
+    /// v44.3 Task 3.0：手機確認不自動出單，店員在訂單頁按「取消訂單」會刪除整張單；
+    /// 點單的 ResultOrderId 外鍵為 Restrict，原本存檔失敗進錯誤頁。取消後點單改為店家刪除、放掉外鍵。
+    /// </summary>
+    [Fact]
+    public async Task Cancel_OrderFromMobile_MarksMobileOrderStoreDeleted()
+    {
+        var id = AddMobileOrder();
+        var confirmed = await CreateConfirmer().ConfirmAsync(id, OtherEmployeeId, _now);
+        Assert.True(confirmed.Success, confirmed.Error);
+
+        var result = await _host.CreateController().CancelPendingItems(confirmed.OrderId!.Value);
+
+        Assert.Equal("Index", Assert.IsType<Microsoft.AspNetCore.Mvc.RedirectToActionResult>(result).ActionName);
+        Assert.Equal(0, OrderCount());
+        var mobile = LoadMobile(id);
+        Assert.Equal((MobileOrderStatus.StoreDeleted, (int?)null, (int?)EmployeeId),
+            (mobile.Status, mobile.ResultOrderId, mobile.DeletedByEmployeeId));
+    }
+
+    /// <summary>待確認的加點指向這張單：取消後加點也改為店家刪除；已非待確認的（逾時）只放掉外鍵，狀態不動。</summary>
+    [Fact]
+    public async Task Cancel_OrderWithPendingAddOnTarget_RejectsAddOn()
+    {
+        var orderId = _host.SeedOrder();
+        var addOnId = AddMobileOrder(targetOrderId: orderId);
+        var expiredId = AddMobileOrder(targetOrderId: orderId);
+        await using (var db = _host.CreateDbContext())
+            await db.MobileOrders.Where(o => o.Id == expiredId).ExecuteUpdateAsync(s => s.SetProperty(o => o.Status, MobileOrderStatus.Expired));
+
+        var result = await _host.CreateController().CancelPendingItems(orderId);
+
+        Assert.Equal("Index", Assert.IsType<Microsoft.AspNetCore.Mvc.RedirectToActionResult>(result).ActionName);
+        Assert.Equal(0, OrderCount());
+        var addOn = LoadMobile(addOnId);
+        Assert.Equal((MobileOrderStatus.StoreDeleted, (int?)null, (int?)EmployeeId),
+            (addOn.Status, addOn.TargetOrderId, addOn.DeletedByEmployeeId));
+        var expired = LoadMobile(expiredId);
+        Assert.Equal((MobileOrderStatus.Expired, (int?)null, (int?)null),
+            (expired.Status, expired.TargetOrderId, expired.DeletedByEmployeeId));
+    }
+
+    /// <summary>
     /// 沿用 v43.3 的撞號模擬：存檔前用另一個 DbContext 插入同號訂單。確認轉單的每次嘗試包在交易內，
     /// SQLite 同一條連線不能開巢狀交易，所以插隊的寫入加入同一個交易；撞號回滾時它也一併消失，下一輪取到的單號仍會成功。
     /// </summary>

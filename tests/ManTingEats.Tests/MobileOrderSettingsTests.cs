@@ -149,11 +149,42 @@ public sealed class MobileOrderSettingsTests : IDisposable
         var http = new DefaultHttpContext();
         http.Request.Scheme = "https";
         http.Request.Host = new HostString("shop.example");
-        return new MobileOrderAdminController(Create())
+        var db = _host.CreateDbContext();
+        return new MobileOrderAdminController(new MobileOrderSettings(db, _dp), db, TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLogger<MobileOrderAdminController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = http },
             TempData = new Microsoft.AspNetCore.Mvc.ViewFeatures.TempDataDictionary(http, new OrderControllerTestHost.NullTempDataProvider())
         };
+    }
+
+    [Fact]
+    public async Task RotateKey_FirstTime_RedirectsToIndex_WithQrAndMessage()
+    {
+        var admin = CreateAdmin();
+        var redirect = Assert.IsType<RedirectToActionResult>(await admin.RotateKey());
+        Assert.Equal(nameof(MobileOrderAdminController.Index), redirect.ActionName);
+        Assert.Equal(1, await Create().CurrentKeyVersionAsync());
+        Assert.Contains("已產生金鑰", (string)admin.TempData["Success"]!);
+
+        // 回到主頁即可看到 QR，不需要獨立列印頁
+        var model = (MobileOrderAdminViewModel)((ViewResult)await CreateAdmin().Index()).Model!;
+        Assert.Contains("<svg", model.Svg);
+    }
+
+    [Fact]
+    public async Task RotateKey_Replace_RedirectsToIndex_VersionPlusOne_OldQrInvalid()
+    {
+        var oldKey = await Create().RotateKeyAsync();
+        var admin = CreateAdmin();
+        var redirect = Assert.IsType<RedirectToActionResult>(await admin.RotateKey());
+        Assert.Equal(nameof(MobileOrderAdminController.Index), redirect.ActionName);
+        Assert.Equal(2, await Create().CurrentKeyVersionAsync());
+        Assert.Null(await Create().VerifyKeyAsync(oldKey));
+        Assert.Contains("舊的 QR 已失效", (string)admin.TempData["Success"]!);
+
+        var model = (MobileOrderAdminViewModel)((ViewResult)await CreateAdmin().Index()).Model!;
+        Assert.Contains("<svg", model.Svg);
+        Assert.DoesNotContain(Uri.EscapeDataString(oldKey), model.Url!);
     }
 
     [Fact]

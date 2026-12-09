@@ -32,11 +32,65 @@ public sealed class MobileQueueViewComponent(AppDbContext db, MobileOrderSetting
             .ToListAsync();
         var until = await settings.OpenUntilAsync(now);
         var openUntil = until is { } u ? TimeZoneInfo.ConvertTimeFromUtc(u, TaipeiZone) : (DateTime?)null;
-        return View(new MobileQueueViewModel(orders, now, openUntil));
+        return View(new MobileQueueViewModel(orders, now, openUntil,
+            await DeletedTodayIdsAsync(orders), await IpBurstIdsAsync(orders)));
+    }
+
+    /// <summary>
+    /// 「這支手機今天被刪過單」（v44.3，spec §4）：同手機、同營業日已有被店家刪除的點單。
+    /// 營業日以卡片自己的 BusinessDate 比對：06:00 前送出、06:00 後還在佇列的卡片仍屬前一個營業日。
+    /// 所有卡片一次查完，不逐張查詢。
+    /// </summary>
+    private async Task<IReadOnlySet<int>> DeletedTodayIdsAsync(List<MobileOrder> orders)
+    {
+        if (orders.Count == 0) return new HashSet<int>();
+        var hashes = orders.Select(o => o.DeviceHash).Distinct().ToList();
+        var dates = orders.Select(o => o.BusinessDate).Distinct().ToList();
+        var deleted = (await db.MobileOrders.AsNoTracking()
+                .Where(o => o.Status == MobileOrderStatus.StoreDeleted && hashes.Contains(o.DeviceHash) && dates.Contains(o.BusinessDate))
+                .Select(o => new { o.DeviceHash, o.BusinessDate })
+                .ToListAsync())
+            .Select(d => (d.DeviceHash, d.BusinessDate.Date))
+            .ToHashSet();
+        return orders.Where(o => deleted.Contains((o.DeviceHash, o.BusinessDate.Date))).Select(o => o.Id).ToHashSet();
+    }
+
+    /// <summary>
+    /// 「同 IP 10 分鐘內多張」（v44.3，spec §4）：與送出頻率限制（MobileOrderBuilder）同一種算法——同一個 IP 鍵、不分狀態、
+    /// 視窗 (t − 10 分, t]——只要卡片落在任何一個達 3 張的視窗內就標示，所以同一波的第一張也會標，不只第 3 張。
+    /// IP 為 null（取不到或 7 天後已清除）不比對，否則所有沒有 IP 的單會被當成同一來源。
+    /// 一次取回卡片前後 10 分鐘內同 IP 的送出時間，在記憶體計算（每個 IP 頂多幾張，量很小）。
+    /// </summary>
+    private async Task<IReadOnlySet<int>> IpBurstIdsAsync(List<MobileOrder> orders)
+    {
+        var withIp = orders.Where(o => o.IpAddress != null).ToList();
+        if (withIp.Count == 0) return new HashSet<int>();
+        var window = MobileOrderLimits.IpSubmitWindow;
+        var ips = withIp.Select(o => o.IpAddress!).Distinct().ToList();
+        var from = withIp.Min(o => o.SubmittedAt) - window;
+        var to = withIp.Max(o => o.SubmittedAt) + window;
+        var nearby = await db.MobileOrders.AsNoTracking()
+            .Where(o => o.IpAddress != null && ips.Contains(o.IpAddress) && o.SubmittedAt > from && o.SubmittedAt < to)
+            .Select(o => new { o.Id, o.IpAddress, o.SubmittedAt })
+            .ToListAsync();
+
+        var flagged = new HashSet<int>();
+        foreach (var group in nearby.GroupBy(o => o.IpAddress))
+        {
+            foreach (var end in group)
+            {
+                var inWindow = group.Where(o => o.SubmittedAt > end.SubmittedAt - window && o.SubmittedAt <= end.SubmittedAt).ToList();
+                if (inWindow.Count >= MobileOrderLimits.IpBurstFlagCount) flagged.UnionWith(inWindow.Select(o => o.Id));
+            }
+        }
+        return withIp.Where(o => flagged.Contains(o.Id)).Select(o => o.Id).ToHashSet();
     }
 }
 
-public sealed record MobileQueueViewModel(IReadOnlyList<MobileOrder> Orders, DateTime NowUtc, DateTime? OpenUntilTaipei)
+/// <param name="DeletedTodayIds">「這支手機今天被刪過單」的卡片 Id。</param>
+/// <param name="IpBurstIds">「同 IP 10 分鐘內多張」的卡片 Id。</param>
+public sealed record MobileQueueViewModel(IReadOnlyList<MobileOrder> Orders, DateTime NowUtc, DateTime? OpenUntilTaipei,
+    IReadOnlySet<int> DeletedTodayIds, IReadOnlySet<int> IpBurstIds)
 {
     public bool IsOpen => OpenUntilTaipei is not null;
 
@@ -57,6 +111,17 @@ public sealed record MobileQueueViewModel(IReadOnlyList<MobileOrder> Orders, Dat
     {
         var minutes = (int)Math.Ceiling((order.ExpiresAt - nowUtc).TotalMinutes);
         return minutes <= 0 ? "即將逾時" : $"剩 {minutes} 分";
+    }
+
+    /// <summary>
+    /// 卡片的提醒標示（v44.3，spec §4），提醒店員確認前多看一眼；只是提醒，不擋確認。金額超過 NT$2,000 另以紅框與 ⚠ 標示（v44.1）。
+    /// </summary>
+    public IReadOnlyList<string> RiskFlags(MobileOrder order)
+    {
+        var flags = new List<string>();
+        if (DeletedTodayIds.Contains(order.Id)) flags.Add("這支手機今天被刪過單");
+        if (IpBurstIds.Contains(order.Id)) flags.Add("同 IP 10 分鐘內多張");
+        return flags;
     }
 
     public static bool IsUrgent(MobileOrder order, DateTime nowUtc) => order.ExpiresAt - nowUtc <= UrgentWithin;

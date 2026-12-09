@@ -402,7 +402,7 @@ public sealed class MobileAddOnOrderTests : IDisposable
         var db = _host.CreateDbContext();
         return new MobileQueueController(db,
             new MobileOrderConfirmer(db, new OrderItemFactory(db), new OrderCreator(db, NullLogger<OrderCreator>.Instance), NullLogger<MobileOrderConfirmer>.Instance),
-            new MobileOrderSettings(db, new EphemeralDataProtectionProvider()), new FixedTime(_now))
+            new MobileOrderSettings(db, new EphemeralDataProtectionProvider()), new FixedTime(_now), NullLogger<MobileQueueController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = http },
             TempData = new Microsoft.AspNetCore.Mvc.ViewFeatures.TempDataDictionary(http, new NullTempDataProvider())

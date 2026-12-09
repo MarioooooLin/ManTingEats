@@ -30,6 +30,7 @@ public sealed class MobileController(
 {
     public const string InvalidMessage = "QR Code 已失效，請重新掃描店內 QR Code";
     public const string ClosedMessage = "目前不受理手機點餐，請到櫃台點餐";
+    public const string BlockedMessage = "目前無法受理手機點餐，請洽櫃台";
 
     /// <summary>取件代碼撞到唯一索引（兩人同時抽到同一組）時最多重取的次數。</summary>
     private const int MaxSubmitAttempts = 3;
@@ -121,7 +122,9 @@ public sealed class MobileController(
             return View("Menu", await LoadMenuAsync(now, "送出內容有誤，請重新整理頁面後再試"));
 
         var deviceHash = MobileDevice.Hash(ticket!.DeviceId);
-        var ip = HttpContext.Connection.RemoteIpAddress?.ToString();
+        // 存正規化鍵而非原始位址：IP 只用於頻率限制與封鎖（spec §7），IPv6 同 /64 要在資料庫直接合併計算
+        var ipKey = MobileIp.Normalize(HttpContext.Connection.RemoteIpAddress);
+        var ip = ipKey.Length == 0 ? null : ipKey;
 
         for (var attempt = 1; ; attempt++)
         {
@@ -215,12 +218,19 @@ public sealed class MobileController(
     }
 
 
-    /// <summary>驗證 cookie 票（含金鑰版本）與受理狀態；失敗時回傳要顯示的頁面。</summary>
+    /// <summary>
+    /// 驗證 cookie 票（含金鑰版本）、封鎖與受理狀態；失敗時回傳要顯示的頁面。
+    /// 封鎖（v44.3）放在這裡，點餐頁、送出、狀態頁與輪詢都一起擋；輪詢拿到的不是 JSON，狀態頁會重載並顯示同一句文案。
+    /// 封鎖先於受理狀態判斷：被擋的客人看到「請洽櫃台」，不會以為等店家開始受理就能點。
+    /// </summary>
     private async Task<(MobileDeviceTicket? Ticket, ViewResult? Failure)> RequireTicketAsync(DateTime now, bool requireAccepting)
     {
         var current = device.Unprotect(Request.Cookies[MobileDevice.CookieName]);
         if (current is null || current.KeyVersion != await settings.CurrentKeyVersionAsync())
             return (null, Invalid(InvalidMessage));
+        if (await MobileOrderBlocks.IsBlockedAsync(db, MobileDevice.Hash(current.DeviceId),
+                MobileIp.Normalize(HttpContext.Connection.RemoteIpAddress), now))
+            return (null, Invalid(BlockedMessage));
         if (requireAccepting && !await settings.IsAcceptingAsync(now))
             return (null, Invalid(ClosedMessage));
         return (current, null);

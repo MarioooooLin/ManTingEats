@@ -1207,3 +1207,14 @@ tr.row-link > td {
 .mobile-queue-btn {
   min-height: 44px;
 }
+
+/* 刪除時的封鎖勾選（v44.3）：整個 label 都可點，高度達 44px 觸控目標；勾選框放大方便 iPad 手指點 */
+.mobile-queue-check {
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.mobile-queue-check .form-check-input {
+  width: 1.5em;
+  height: 1.5em;
+}

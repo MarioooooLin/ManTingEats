@@ -14,7 +14,8 @@ namespace ManTingEats.Controllers;
 /// </summary>
 [Authorize]
 public sealed class MobileQueueController(
-    AppDbContext db, MobileOrderConfirmer confirmer, MobileOrderSettings settings, TimeProvider time) : Controller
+    AppDbContext db, MobileOrderConfirmer confirmer, MobileOrderSettings settings, TimeProvider time,
+    ILogger<MobileQueueController> logger) : Controller
 {
     private int CurrentEmployeeId => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
@@ -68,8 +69,13 @@ public sealed class MobileQueueController(
         return RedirectToAction("Details", "Order", new { id = result.OrderId });
     }
 
+    /// <summary>
+    /// 刪除待確認的點單，可同時封鎖（v44.3，spec §6）。表單預設勾「封鎖這支手機」、不勾「封鎖 IP」；
+    /// 參數預設 false 是因為未勾的 checkbox 不會送出，預設值必須代表「沒勾」。
+    /// 任何店員都能封鎖（與刪除同權限），提早解除則在店長限定的「手機點餐」頁。
+    /// </summary>
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> Delete(int id)
+    public async Task<IActionResult> Delete(int id, bool blockDevice = false, bool blockIp = false)
     {
         // 條件式更新：只有仍是待確認的才能刪，避免蓋掉剛被另一台 iPad 確認的單
         var employeeId = CurrentEmployeeId;
@@ -78,8 +84,40 @@ public sealed class MobileQueueController(
             .ExecuteUpdateAsync(s => s
                 .SetProperty(o => o.Status, MobileOrderStatus.StoreDeleted)
                 .SetProperty(o => o.DeletedByEmployeeId, employeeId));
-        if (affected == 0) TempData["Error"] = MobileOrderConfirmer.AlreadyHandledMessage;
+        if (affected == 0)
+        {
+            // 沒刪成（已被確認或逾時）就不封鎖：那張單已不是店員要拒絕的狀態
+            TempData["Error"] = MobileOrderConfirmer.AlreadyHandledMessage;
+        }
+        else if (blockDevice || blockIp)
+        {
+            await BlockSourceAsync(id, blockDevice, blockIp, employeeId);
+        }
         return RedirectToAction("Index", "Order", null, "mobile-queue");
+    }
+
+    private async Task BlockSourceAsync(int mobileOrderId, bool blockDevice, bool blockIp, int employeeId)
+    {
+        var now = time.GetUtcNow().UtcDateTime;
+        var source = await db.MobileOrders.AsNoTracking()
+            .Where(o => o.Id == mobileOrderId)
+            .Select(o => new { o.DeviceHash, o.IpAddress })
+            .SingleAsync();
+
+        var added = new List<(MobileBlockKind Kind, string Hash, DateTime ExpiresAt)>();
+        if (blockDevice)
+            added.Add((MobileBlockKind.Device, source.DeviceHash, MobileOrderBlocks.DeviceBlockUntil(now)));
+        // IpAddress 存的是 MobileIp.Normalize 的鍵（v44.3 Task 3.1）；沒有 IP（取不到或已清除）時無從封鎖，直接略過
+        if (blockIp && !string.IsNullOrEmpty(source.IpAddress))
+            added.Add((MobileBlockKind.Ip, MobileOrderBlocks.IpHash(source.IpAddress), now + MobileOrderBlocks.IpBlockDuration));
+        foreach (var (kind, hash, expiresAt) in added)
+            await MobileOrderBlocks.BlockAsync(db, kind, hash, expiresAt, employeeId, now);
+        await db.SaveChangesAsync();
+
+        // 存檔成功才記：封鎖會擋掉顧客，事後要查得到是誰擋的。只記雜湊前 8 碼，不記 IP 明文
+        foreach (var (kind, hash, expiresAt) in added)
+            logger.LogInformation("員工 {EmployeeId} 刪除手機點單 {MobileOrderId} 時封鎖 {Kind} {HashPrefix}，到期 {ExpiresAt:o}（UTC）",
+                employeeId, mobileOrderId, kind, hash[..Math.Min(8, hash.Length)], expiresAt);
     }
 
     [HttpPost, ValidateAntiForgeryToken]

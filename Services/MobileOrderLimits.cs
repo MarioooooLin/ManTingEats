@@ -12,12 +12,28 @@ public static class MobileOrderLimits
     public const int MaxPendingPerDevice = 3;
     public const int MaxPendingTotal = 15;
 
+    /// <summary>
+    /// 同一 IP（MobileIp.Normalize 的鍵）在視窗內最多送出幾張，不分狀態（送完再取消不能繞過）。
+    /// 行動網路常讓多支手機共用對外 IP，所以不能設太嚴（spec §6）。
+    /// </summary>
+    public const int MaxSubmitsPerIp = 5;
+    public static readonly TimeSpan IpSubmitWindow = TimeSpan.FromMinutes(10);
+
     /// <summary>店員未確認就自動逾時：內用客人在座位上等得起，外帶客人可能已在路上，所以較長。</summary>
     public static readonly TimeSpan DineInTimeout = TimeSpan.FromMinutes(10);
     public static readonly TimeSpan TakeoutTimeout = TimeSpan.FromMinutes(20);
 
     /// <summary>佇列卡片金額超過此值標紅，提醒店員留意（v44.1）。</summary>
     public const decimal HighAmountThreshold = 2000m;
+
+    /// <summary>
+    /// 佇列卡片「同 IP 10 分鐘內多張」的張數門檻（v44.3，spec §4）：比送出上限（5 張）低，還沒被擋之前就先提醒店員留意；
+    /// 視窗沿用 IpSubmitWindow，與送出頻率限制同一種算法。
+    /// </summary>
+    public const int IpBurstFlagCount = 3;
+
+    /// <summary>點單上的 IP 只保留 7 天（spec §7）；到期超過這段時間的封鎖紀錄也一併刪除（資料最小化）。</summary>
+    public static readonly TimeSpan IpRetention = TimeSpan.FromDays(7);
 
     /// <summary>
     /// 出單備註（OrderItem.Note）上限 100 字，建單時還可能加「；打包」（3 字），送出時就要預留，

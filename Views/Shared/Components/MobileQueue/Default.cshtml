@@ -62,6 +62,11 @@
                             {
                                 <span class="badge bg-warning text-dark fs-5">打包</span>
                             }
+                            @* 提醒標示（v44.3，spec §4）：只提醒店員多看一眼，不擋確認 *@
+                            @foreach (var flag in Model.RiskFlags(order))
+                            {
+                                <span class="badge bg-danger fs-6">⚠ @flag</span>
+                            }
                             <span class="text-muted">@(minutes == 0 ? "剛剛送出" : $"{minutes} 分鐘前送出")</span>
                             @* 逾時倒數（v44.2）：初始文字由伺服器算，之後由全站提醒腳本每 30 秒依 data-expires（UTC）更新，剩 3 分鐘內變紅 *@
                             <span class="mobile-queue-countdown badge @(ManTingEats.ViewComponents.MobileQueueViewModel.IsUrgent(order, Model.NowUtc) ? "bg-danger" : "bg-secondary-subtle text-secondary")"
@@ -107,10 +112,26 @@
                                     <button type="submit" class="btn btn-primary btn-lg w-100 mobile-queue-btn">確認並出單</button>
                                 </form>
                             }
-                            <form asp-controller="MobileQueue" asp-action="Delete" asp-route-id="@order.Id" method="post"
+                            <form id="mobile-delete-@order.Id" asp-controller="MobileQueue" asp-action="Delete" asp-route-id="@order.Id" method="post"
                                   onsubmit="return confirm('刪除這張手機點單？顧客會看到店家無法受理。');">
                                 <button type="submit" class="btn btn-outline-danger btn-lg mobile-queue-btn">刪除</button>
                             </form>
+                        </div>
+                        @* 刪除時一併封鎖（v44.3，spec §6）：預設只勾手機；IP 可能是電信共用，須店員自己決定。
+                           勾選框用 form 屬性掛到刪除表單，不必把按鈕列拆開；沒有 IP（取不到或已清除）時不顯示 IP 選項 *@
+                        <div class="d-flex flex-wrap gap-3 mt-2 justify-content-end">
+                            <label class="form-check-label d-flex align-items-center gap-2 mobile-queue-check">
+                                <input class="form-check-input mt-0" type="checkbox" name="blockDevice" value="true" form="mobile-delete-@order.Id" checked />
+                                封鎖這支手機
+                            </label>
+                            @if (!string.IsNullOrEmpty(order.IpAddress))
+                            {
+                                <label class="form-check-label d-flex align-items-center gap-2 mobile-queue-check">
+                                    <input class="form-check-input mt-0" type="checkbox" name="blockIp" value="true" form="mobile-delete-@order.Id" />
+                                    封鎖 IP
+                                    <span class="small text-muted">（同一電信基地台的其他客人可能一起被擋）</span>
+                                </label>
+                            }
                         </div>
                     </div>
                 </div>

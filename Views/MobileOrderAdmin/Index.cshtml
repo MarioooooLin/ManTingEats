@@ -13,10 +13,11 @@
 </div>
 @await Html.PartialAsync("_PageHelp", new[]
 {
-    "QR Code 隨時可以在這頁<strong>補印</strong>，不必換金鑰。QR 每桌貼一張，櫃台也放一張（同一張 QR，不用分桌）。",
+    "產生或更換金鑰後會回到本頁，<strong>直接在本頁列印 QR</strong>；QR Code 隨時可以在這頁<strong>補印</strong>，不必換金鑰。QR 每桌貼一張，櫃台也放一張（同一張 QR，不用分桌）。",
     "<strong>換金鑰</strong>只在懷疑 QR 外流、被惡作劇時使用；換了之後舊 QR 立即失效，店內所有 QR 都要重印。",
     "開店時按<strong>開始受理</strong>，到隔天 06:00 自動停止；太忙或打烊可按<strong>停止受理</strong>，之後可再開始。沒開始受理時，顧客會看到暫不受理。",
-    "還沒產生金鑰前，手機點餐不會受理；第一次請先按<strong>產生金鑰</strong>。"
+    "還沒產生金鑰前，手機點餐不會受理；第一次請先按<strong>產生金鑰</strong>。",
+    "<strong>封鎖名單</strong>：店員在點餐頁刪除手機點單時勾了封鎖，會列在這裡。手機封鎖到隔天 06:00、IP 封鎖 1 小時，到期自動解除並從名單消失；封錯了可按<strong>解除</strong>提早解除。為了保護顧客隱私，名單只顯示代碼的前 8 碼，不顯示 IP。"
 })
 
 <div class="card mb-3">
@@ -78,5 +79,47 @@
                 <button type="submit" class="btn btn-success btn-lg">開始受理</button>
             </form>
         }
+    }
+</div>
+
+@* 封鎖名單（v44.3，spec §6）：只列未到期的；值只顯示雜湊前 8 碼，不顯示 IP 或手機代碼明文 *@
+<div class="no-print card mt-4">
+    <div class="card-header fw-bold">封鎖名單</div>
+    @if (Model.Blocks.Count == 0)
+    {
+        <div class="card-body text-muted">目前沒有封鎖。</div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-hover mb-0 align-middle">
+                <thead>
+                    <tr>
+                        <th>類型</th>
+                        <th>代碼</th>
+                        <th>到期時間</th>
+                        <th>建立者</th>
+                        <th class="text-end">操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var block in Model.Blocks)
+                    {
+                        <tr>
+                            <td>@block.KindText</td>
+                            <td><code>@block.HashPrefix</code></td>
+                            <td>@block.ExpiresAtTaipei.ToString("MM/dd HH:mm")</td>
+                            <td>@block.CreatedBy</td>
+                            <td class="text-end">
+                                <form asp-action="Unblock" asp-route-id="@block.Id" method="post" class="d-inline"
+                                      onsubmit="return confirm('解除這筆封鎖？解除後對方可以馬上再用手機點餐。');">
+                                    <button type="submit" class="btn btn-outline-secondary mobile-queue-btn">解除</button>
+                                </form>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
     }
 </div>

@@ -167,14 +167,70 @@ docker rm -fv restore-test && rm -f /tmp/a.txt /tmp/b.txt
 - [ ] 每年 12 月底前更新隔年政府日曆（`Data/Holidays/{year}.json`），步驟見 `scripts/dev-data/convert-gov-calendar.md`；12/1 起若未更新首頁會提醒
 - [ ] 隱私權政策聯絡電話、信箱（`Views/Home/Privacy.cshtml` 頂端常數）
 
-### 手機點餐上線檢查清單（草稿，v44.3 完成）
+### 手機點餐上線檢查清單（v44.3 完成，待上線）
 
-- [ ] 部署 v44.1～v44.3
-- [ ] Cloudflare 改橘雲，並確認日誌為真實 IP（否則 IP 限制與封鎖會變全店共用）
-- [ ] 執行 `/security-review`
-- [ ] 本機與店內實測：iPhone Safari、Android Chrome、兩台 iPad 同時確認
-- [ ] 店長在「手機點餐」頁產生金鑰
-- [ ] 列印 QR（每桌一張＋櫃台一張）
+照順序做；每項完成後打勾。
+
+- [ ] **0. 先確認版本都已部署**：v44.1、v44.2、v44.3 與 v46 皆已依「四、更新程式」部署到正式主機（`docker compose -f docker-compose.prod.yml ps` 三個服務 `Up`）。確認方法：
+  - 查資料庫 Migration，最新兩筆應是 `20261209024210_AddOrderItemPrintedSnapshot` 與 `20261208083303_AddMobileOrdering`：
+
+    ```sh
+    cd /opt/mantingeats && docker compose -f docker-compose.prod.yml exec -T db sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot ManTingEatsDb -e "SELECT MigrationId FROM __EFMigrationsHistory ORDER BY MigrationId DESC LIMIT 2"'
+    ```
+
+  - 或用店長帳號登入，看右上角帳號選單有「手機點餐」頁、訂單明細有「修改」按鈕。
+- [ ] **1. Cloudflare 改橘雲**（獨立一次維運：白天準備、**打烊後切換**，出錯時 iPad 會連不上網站，不可在營業中做）。Caddy 的 Cloudflare 真實 IP 設定已先部署，只信任來自 Cloudflare 的連線標頭，改橘雲前後都能運作。
+  1. **主機憑證沿用 Let's Encrypt**：Let's Encrypt 是公開信任的憑證，Cloudflare 的 Full (strict) 可直接接受，`Caddyfile` 與 `docker-compose.prod.yml` 都不用改。
+  2. **打烊後切換**（照順序）：
+     1. Cloudflare → SSL/TLS → Overview，加密模式設 **Full (strict)**。**不可設 Flexible**：Flexible 會讓 Cloudflare 用 HTTP 連主機，Caddy 又把 HTTP 轉回 HTTPS，瀏覽器會無限重新導向（「重新導向次數過多」），iPad 收銀系統等於斷線。灰雲時此設定不生效，所以先設。
+     2. Cloudflare → SSL/TLS → Edge Certificates：**Always Use HTTPS 關閉**（Caddy 已自行把 HTTP 導向 HTTPS；由 Cloudflare 導向可能妨礙 Let's Encrypt 續約驗證）；**Minimum TLS Version 設 1.2**。
+     3. Cloudflare → DNS，把網站網域那一筆從灰雲（DNS only）改成橘雲（Proxied）。
+  3. **切換後驗證**（任一項失敗就照下方還原；全部通過才做第 4 步）：
+     - 電腦瀏覽器開網站：網址列有鎖頭、可登入；檢視憑證，簽發者變成 Cloudflare 使用的上游 CA（不再是主機的 Let's Encrypt 憑證），表示已經過 Cloudflare。
+     - iPad：登入 → 點一張內用單 → 出單（PassPRNT 印完會回到網站）→ 結帳，全部正常。測完把這張單作廢（照步驟 8 的作廢方式），避免混進營收。
+     - 主機上 `docker compose -f docker-compose.prod.yml logs --tail=50 caddy` 沒有錯誤。
+     - 真實 IP 要等有金鑰後在步驟 4 確認。
+  4. **收 Vultr 防火牆**（驗證通過後才做）：Vultr 後台 → Network → Firewall，80、443 只允許 Cloudflare IP 範圍（官方範圍頁面 <https://www.cloudflare.com/ips/>，IPv4、IPv6 全部加入），**SSH 22 不動**；套用到這台主機。完成後在自己電腦執行 `curl -k --max-time 5 https://主機IP`，應該逾時（直接連主機被擋，只有經過 Cloudflare 的連線進得來）。Cloudflare 範圍變動時，防火牆與 `Caddyfile` 的 `trusted_proxies` 要一起更新。
+  5. **`/m` 頻率限制先建好**：Cloudflare → Security → WAF → Rate limiting rules，建 **1 條**（免費方案只能 1 條；計算期間與封鎖時間依後台可選的值，免費方案目前為 10 秒）：
+     - 條件（Expression）：`(http.request.uri.path eq "/m" or starts_with(http.request.uri.path, "/m/"))`。不要寫成「開頭是 `/m`」，會連帶算到其他以 m 開頭的路徑。
+     - 依 IP 計算，動作 Block。
+     - 門檻**不可低於正常使用量**：狀態頁每 5 秒輪詢一次 State，一支手機每分鐘約 12 次（每 10 秒約 2 次），加上點餐頁載入、送出、轉到狀態頁、加點各幾次；而店內 Wi-Fi 與電信業者常讓多支手機共用同一個對外 IP，20 位客人同時開狀態頁就是每 10 秒約 40 次。**建議起始門檻：每 10 秒 100 次**（約 50 支手機同時開狀態頁的量）。程式本身另有每 IP 10 分鐘 5 張的送單限制，這條規則只是擋大量灌請求。
+     - 觀察：上線第一週每天到 Cloudflare → Security → Events 篩選這條規則，看有沒有被擋的請求。若被擋的是店內 Wi-Fi 的 IP 或正常客人（同時段 iPad 佇列有正常點單），把門檻調高；若一直沒被觸發也不用調低。
+  6. **切換後觀察 Let's Encrypt 自動續約**：憑證 90 天，約到期前 30 天 Caddy 會自動續約，此後續約驗證要經過 Cloudflare。到時用 `docker compose -f docker-compose.prod.yml logs caddy` 確認續約成功；續約失敗、憑證過期時 Cloudflare 會回 526 錯誤，整個網站打不開。
+  7. **還原方式**：先把 Vultr 防火牆的 80／443 恢復為對所有來源開放；再到 Cloudflare → DNS 改回灰雲（DNS only）。SSL 模式、Edge Certificates 設定與頻率限制規則在灰雲時不生效，可以保留。
+  8. **之後另一次維運（選做，不是上線前必做）：改用 Cloudflare Origin Certificate**：
+     - Cloudflare 後台 → SSL/TLS → Origin Server → Create Certificate（主機名含網站網域），下載憑證與私鑰，**只放在主機上**（例如 `/opt/mantingeats/certs/`，權限 600），不可放進 repo、不可貼到聊天或文件。
+     - 需改程式：`Caddyfile` 的 `tls {$ACME_EMAIL}` 改為讀憑證與私鑰檔、`docker-compose.prod.yml` 的 caddy 加掛憑證資料夾（唯讀），由開發者改好後照「四、更新程式」部署並重建 caddy。Origin Certificate 只有 Cloudflare 信任、瀏覽器不信任，所以只能在橘雲時使用。
+     - 之後若改回灰雲，`Caddyfile` 的 `tls` 要改回 `tls {$ACME_EMAIL}`（Let's Encrypt）並重建 caddy，否則瀏覽器會顯示憑證錯誤。
+- [ ] **2. 店長產生金鑰**：店長帳號登入 → 右上角帳號選單 →「手機點餐」→ 按「產生金鑰」（產生後仍在同一頁，可直接列印 QR 與開始受理）。沒有金鑰前手機點餐不會受理，所以要在下一步送測試單之前先做。
+- [ ] **3. 按「開始受理」**：在「手機點餐」頁按「開始受理」（到隔天 06:00 自動停止），測試單才送得出去。測試期間 QR 還沒貼出去，不會有客人掃到；若想在正式開放客人前先擋住，測完按「停止受理」，開店前再按「開始受理」。
+- [ ] **4. 確認記錄的是真實 IP**（否則 IP 頻率限制與封鎖會變成全店共用一個 IP）：
+  1. 用手機**關掉 Wi-Fi、改用行動網路**（才看得出真實 IP；店內 Wi-Fi 另在步驟 7 測），掃「手機點餐」頁的 QR 送一張測試點單。
+  2. 在主機查剛送出的那張：
+
+     ```sh
+     cd /opt/mantingeats && docker compose -f docker-compose.prod.yml exec -T db sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot ManTingEatsDb -e "SELECT Id, SubmittedAt, IpAddress FROM MobileOrders ORDER BY Id DESC LIMIT 3"'
+     ```
+
+  3. 正確：`IpAddress` 是該手機行動網路的對外 IP（可到 whatismyip 之類網站對照）。IPv4 存完整位址；IPv6 只存前 64 位元並加 `/64`，例如 `2001:db8:1234:5678::/64`（所以和網站顯示的完整 IPv6 不會一樣，前四段相同即可）。錯誤：看到 `172.` 或 `10.` 開頭（Docker 內部位址）或 Cloudflare 節點位址，表示沒取到真實 IP，先不要上線，交給開發者處理。
+  4. 網站日誌不記 IP，以資料庫 `MobileOrders.IpAddress` 為準。
+- [ ] **5. 執行 `/security-review`**：請開發者對這次 v44 全部程式做完整安全審查，有問題修完再上線。
+- [ ] **6. 列印 QR**：在「手機點餐」頁按「列印 QR」，每桌一張、櫃台一張（同一張 QR，不分桌）。QR 旁已印「手機點餐，送出後店員確認才成立」。
+- [ ] **7. 店內實測**：在店內 Wi-Fi 與行動網路各測一次，iPhone Safari、Android Chrome 各一支：掃 QR → 點餐送出 → iPad 佇列出現（開啟提示音）→ 確認並出單 → 手機顯示單號；另測加點、取消。同一網路 10 分鐘內第 6 張起會出現「送出太頻繁」，這是頻率限制正常運作，不是錯誤（換網路或等 10 分鐘再測）。
+- [ ] **8. 測完清掉測試點單**：
+  - 還在 iPad 佇列的：按「刪除」，**刪除前先取消勾選「封鎖這支手機」**（預設是勾的，不取消會把自己的測試手機封鎖到隔天 06:00）。不小心封鎖了，到「手機點餐」頁的封鎖名單按「解除」。
+  - 已確認但尚未出單的：在訂單頁按「取消訂單」（v44.3 起可用）。
+  - 已確認並出單的：點單號進入該訂單頁，到頁面下方「作廢訂單」，填作廢原因後作廢，避免混進營收。
+- [ ] **9. 正式開放**：每天開店時在「手機點餐」頁按「開始受理」（到隔天 06:00 自動停止）；若前面測完已按過「停止受理」，這時再按一次。
+
+**上線後狀況處理**
+
+| 狀況 | 做法 |
+|---|---|
+| 太忙、要打烊，或出了問題想先停 | 「手機點餐」頁按「停止受理」，顧客會看到「目前不受理手機點餐，請到櫃台點餐」；之後可再按「開始受理」 |
+| 有人惡作劇 | iPad 佇列按「刪除」並勾「封鎖這支手機」（到隔天 06:00）；必要時另勾「封鎖 IP」（1 小時，同一基地台的其他客人可能一起被擋） |
+| 封鎖錯了、客人說無法點餐 | 「手機點餐」頁的**封鎖名單**按「解除」；封鎖到期也會自動消失 |
+| QR 外流、一直被惡作劇 | 「手機點餐」頁按「更換金鑰並顯示 QR」，舊 QR 立即失效，**店內所有 QR 重印**更換 |
 
 ## 八、重要日期與帳號
 
@@ -182,4 +238,4 @@ docker rm -fv restore-test && rm -f /tmp/a.txt /tmp/b.txt
 |---|---|
 | Vultr 促銷額度 | **2026-11-06 到期**，之後由綁定的信用卡扣款；信用卡過期或換卡時記得到 Vultr 更新 |
 | 網域（Cloudflare） | 每年續約，確認 Cloudflare 已開啟自動續約 |
-| HTTPS 憑證 | Caddy 自動續約，不需處理 |
+| HTTPS 憑證 | Caddy 自動續約，不需處理；切橘雲後要確認續約成功（見「手機點餐上線檢查清單」第 1 步） |

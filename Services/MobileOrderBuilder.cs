@@ -16,6 +16,7 @@ public sealed class MobileOrderBuilder(AppDbContext db)
 {
     public const string TooManyForDeviceMessage = "已有 3 張點單等待確認，請稍候或洽櫃台";
     public const string StoreBusyMessage = "目前點單較多，請到櫃台點餐";
+    public const string TooFrequentFromIpMessage = "送出太頻繁，請稍後再試或洽櫃台";
     public const string MenuChangedMessage = "菜單已更新，有品項已下架，請重新整理頁面後再點";
     public const string NoteTooLongMessage = "備註太長，請少選幾個";
     public const string AmountTooHighMessage = "金額超過上限，請洽櫃台";
@@ -33,6 +34,7 @@ public sealed class MobileOrderBuilder(AppDbContext db)
             .Select(o => (int?)o.DailyNumber)
             .FirstOrDefaultAsync();
 
+    /// <param name="ip">MobileIp.Normalize 的鍵（取不到 IP 時為 null）；原樣存進 IpAddress，頻率計算才能在資料庫直接比對。</param>
     public async Task<(MobileOrder? Order, string? Error)> BuildAsync(
         MobileSubmitCommand cmd, string deviceHash, string? ip, int keyVersion, DateTime utcNow)
     {
@@ -51,6 +53,14 @@ public sealed class MobileOrderBuilder(AppDbContext db)
         var pending = db.MobileOrders.Where(o => o.Status == MobileOrderStatus.Pending && o.ExpiresAt > utcNow);
         if (await pending.CountAsync(o => o.DeviceHash == deviceHash) >= MobileOrderLimits.MaxPendingPerDevice)
             return (null, TooManyForDeviceMessage);
+        // IP 頻率以資料庫計算，重新啟動不歸零；ip 已是 MobileIp.Normalize 的鍵（IPv6 同 /64 同一鍵），直接比字串。
+        // 不分狀態：換手機 cookie 洗單、送完再取消都要算進去。取不到 IP（null）時無從判斷，不限制
+        if (ip is not null)
+        {
+            var windowStart = utcNow - MobileOrderLimits.IpSubmitWindow;
+            if (await db.MobileOrders.CountAsync(o => o.IpAddress == ip && o.SubmittedAt > windowStart) >= MobileOrderLimits.MaxSubmitsPerIp)
+                return (null, TooFrequentFromIpMessage);
+        }
         if (await pending.CountAsync() >= MobileOrderLimits.MaxPendingTotal)
             return (null, StoreBusyMessage);
 
