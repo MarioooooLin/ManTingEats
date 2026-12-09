@@ -212,6 +212,18 @@ public sealed class MobileSubmitTests : IDisposable
     }
 
     [Fact]
+    public async Task Submit_CustomerNote_LineSeparatorsAndSupplementaryFormatChars_Cleaned()
+    {
+        // U+2028／U+2029 是換行（Zl／Zp），與 \n 一樣換成空白；U+E0041 是補充平面的 Tag 格式字元（Cf，以 surrogate pair 編碼），
+        // 逐 char 判斷只看得到 Surrogate 而漏掉，要以 Rune 判斷才移除。中文與 emoji（同樣是 surrogate pair）保留
+        var note = "醬" + (char)0x2028 + "少" + (char)0x2029 + "一" + char.ConvertFromUtf32(0xE0041) + "點🍜";
+        var r = await Submit(Cmd(OrderChannel.DineIn, Item(note: note)));
+
+        Assert.IsType<RedirectToActionResult>(r);
+        Assert.Equal("醬 少 一點🍜", (await LoadSingleAsync()).Items.Single().CustomerNote);
+    }
+
+    [Fact]
     public async Task Submit_CustomerNoteOnlyFormatChars_TreatedAsEmpty()
     {
         var r = await Submit(Cmd(OrderChannel.DineIn, Item(note: "‮​")));
@@ -414,6 +426,41 @@ public sealed class MobileSubmitTests : IDisposable
 
         // 相鄰的 /64 是另一個來源
         Assert.IsType<RedirectToActionResult>(await Submit(Cmd(OrderChannel.DineIn, Item()), deviceId: "v6-other", ip: "2001:db8:1:3::1"));
+    }
+
+    [Fact]
+    public void MobileIp_Prefix56_Keys()
+    {
+        // /56 是第 4 組的前 8 位元：2001:db8:1:ff:: 與 2001:db8:1:100:: 字串前綴相同卻是不同 /56，所以不能用字串前綴比對
+        Assert.Equal("2001:db8:1::/56", MobileIp.Prefix56("2001:db8:1:ff::/64"));
+        Assert.Equal("2001:db8:1:100::/56", MobileIp.Prefix56("2001:db8:1:1ff::/64"));
+        Assert.Equal("2001:db8:1:ab00::/56", MobileIp.Prefix56(MobileIp.Normalize(IPAddress.Parse("2001:db8:1:abcd:1:2:3:4"))));
+        // IPv4、沒有 IP、無法解析的值都沒有 /56
+        Assert.Null(MobileIp.Prefix56("203.0.113.7"));
+        Assert.Null(MobileIp.Prefix56(null));
+        Assert.Null(MobileIp.Prefix56(""));
+        Assert.Null(MobileIp.Prefix56("garbage/64"));
+    }
+
+    [Fact]
+    public async Task Ipv6_SamePrefix56_EleventhRejected()
+    {
+        // 同一 /56、每張換一個 /64（第 4 組 0x0–0x9，高 8 位元都是 00）：每個 /64 只送 1 張，/64 上限擋不到，要靠 /56 上限
+        for (var i = 0; i < MobileOrderLimits.MaxSubmitsPerIpv6Prefix56; i++)
+            Assert.IsType<RedirectToActionResult>(await Submit(Cmd(OrderChannel.DineIn, Item()), deviceId: $"p56-{i}",
+                now: EveningUtc.AddSeconds(i), ip: $"2001:db8:1:{i:x}::1"));
+
+        // 第 11 張（另一個 /64，但同 /56）被擋，訊息與 /64 上限相同
+        var r = await Submit(Cmd(OrderChannel.DineIn, Item()), deviceId: "p56-11th", now: EveningUtc.AddMinutes(1), ip: "2001:db8:1:ff::1");
+        Assert.Equal(MobileOrderBuilder.TooFrequentFromIpMessage, Error(r));
+
+        // 不同 /56（第 4 組高 8 位元為 01）不受影響；IPv4 也不受影響
+        Assert.IsType<RedirectToActionResult>(await Submit(Cmd(OrderChannel.DineIn, Item()), deviceId: "p56-other", now: EveningUtc.AddMinutes(1), ip: "2001:db8:1:100::1"));
+        Assert.IsType<RedirectToActionResult>(await Submit(Cmd(OrderChannel.DineIn, Item()), deviceId: "p56-v4", now: EveningUtc.AddMinutes(1), ip: "203.0.113.9"));
+
+        // 視窗滿 10 分鐘後，前面那批不再計算
+        Assert.IsType<RedirectToActionResult>(await Submit(Cmd(OrderChannel.DineIn, Item()), deviceId: "p56-late",
+            now: EveningUtc.AddMinutes(10).AddSeconds(MobileOrderLimits.MaxSubmitsPerIpv6Prefix56), ip: "2001:db8:1:fe::1"));
     }
 
     [Fact]

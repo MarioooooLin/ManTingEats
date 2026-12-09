@@ -27,4 +27,20 @@ public static class MobileIp
         // 不帶 ScopeId（%eth0 之類）：同一前綴不該因介面不同而分成不同鍵
         return new IPAddress(bytes) + "/64";
     }
+
+    /// <summary>
+    /// 從 Normalize 的 IPv6 鍵（<c>…/64</c>）算出 /56 前綴（例如 <c>2001:db8:1:ab00::/56</c>），供 IPv6 另一層頻率限制（v44.4）使用；
+    /// IPv4、null、無法解析的值回 null。
+    /// 不能直接切字串前綴：/56 是第 4 組 16 位元的前 8 位元，而 IPv6 文字表示會省略前導零與壓縮 ::
+    /// （2001:db8:1:ff:: 與 2001:db8:1:100:: 字串開頭相同，卻屬不同 /56），所以先解析回位元組、清掉第 8 個位元組後再組回固定格式。
+    /// </summary>
+    public static string? Prefix56(string? key)
+    {
+        if (key is null || !key.EndsWith("/64", StringComparison.Ordinal)) return null;
+        if (!IPAddress.TryParse(key[..^3], out var ip) || ip.AddressFamily != AddressFamily.InterNetworkV6) return null;
+
+        var bytes = ip.GetAddressBytes();
+        Array.Clear(bytes, 7, 9);
+        return new IPAddress(bytes) + "/56";
+    }
 }

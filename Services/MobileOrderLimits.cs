@@ -19,6 +19,13 @@ public static class MobileOrderLimits
     public const int MaxSubmitsPerIp = 5;
     public static readonly TimeSpan IpSubmitWindow = TimeSpan.FromMinutes(10);
 
+    /// <summary>
+    /// IPv6 另外以 /56 前綴計算同一視窗內的送出張數（v44.4 安全審查）：/64 上限可被「換一個 /64」繞過；
+    /// 手機業者通常每支手機配一個 /64，同一 /56 多半是同一用戶或同一小區，所以上限放寬為 /64 的兩倍以降低誤擋。
+    /// 要繞過就得換到不同的 /56，一般用戶端拿不到。超過時沿用同一則「送出太頻繁」訊息；封鎖仍以 /64 為單位，不變。
+    /// </summary>
+    public const int MaxSubmitsPerIpv6Prefix56 = 10;
+
     /// <summary>店員未確認就自動逾時：內用客人在座位上等得起，外帶客人可能已在路上，所以較長。</summary>
     public static readonly TimeSpan DineInTimeout = TimeSpan.FromMinutes(10);
     public static readonly TimeSpan TakeoutTimeout = TimeSpan.FromMinutes(20);

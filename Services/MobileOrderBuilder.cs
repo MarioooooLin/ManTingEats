@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Security.Cryptography;
+using System.Text;
 using ManTingEats.Data;
 using ManTingEats.Models.Commands;
 using ManTingEats.Models.Entities;
@@ -60,6 +61,19 @@ public sealed class MobileOrderBuilder(AppDbContext db)
             var windowStart = utcNow - MobileOrderLimits.IpSubmitWindow;
             if (await db.MobileOrders.CountAsync(o => o.IpAddress == ip && o.SubmittedAt > windowStart) >= MobileOrderLimits.MaxSubmitsPerIp)
                 return (null, TooFrequentFromIpMessage);
+
+            // IPv6 另以 /56 計算（v44.4），擋「每張換一個 /64」繞過。IpAddress 只存 /64 鍵，/56 無法用字串前綴在資料庫比對
+            // （見 MobileIp.Prefix56），所以取回視窗內所有 IPv6 鍵在記憶體比對：一家店 10 分鐘內的手機點單頂多數十張，只取一個短字串欄位，量很小。
+            // 不新增欄位，免得為此加 Migration；7 天清除 IP 時也不必多清一個欄位
+            if (MobileIp.Prefix56(ip) is { } prefix56)
+            {
+                var v6Keys = await db.MobileOrders.AsNoTracking()
+                    .Where(o => o.IpAddress != null && o.IpAddress.EndsWith("/64") && o.SubmittedAt > windowStart)
+                    .Select(o => o.IpAddress!)
+                    .ToListAsync();
+                if (v6Keys.Count(k => MobileIp.Prefix56(k) == prefix56) >= MobileOrderLimits.MaxSubmitsPerIpv6Prefix56)
+                    return (null, TooFrequentFromIpMessage);
+            }
         }
         if (await pending.CountAsync() >= MobileOrderLimits.MaxPendingTotal)
             return (null, StoreBusyMessage);
@@ -147,14 +161,7 @@ public sealed class MobileOrderBuilder(AppDbContext db)
             chosen = chosen.OrderBy(n => n.SortOrder).ThenBy(n => n.Id).ToList();
             item.QuickNotes = chosen.Count == 0 ? null : string.Join("、", chosen.Select(n => n.Text));
 
-            // 換行等控制字元會讓出單排版錯亂，換成空白；
-            // Unicode 格式字元（Cf：由右至左覆寫 U+202E、隔離 U+2066–2069、零寬 U+200B–200F、BOM U+FEFF 等）看不見，
-            // 卻能讓 iPad 上的備註顯示被反轉或偽裝，直接移除。只套用在顧客端，店員輸入沿用 TextInput.Clean 不變
-            var customerNote = TextInput.Clean(line.CustomerNote is null
-                ? null
-                : string.Concat(line.CustomerNote
-                    .Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.Format)
-                    .Select(c => char.IsControl(c) ? ' ' : c)));
+            var customerNote = TextInput.Clean(line.CustomerNote is null ? null : CleanCustomerNote(line.CustomerNote));
             if (customerNote is { Length: > MobileOrderLimits.MaxCustomerNoteLength })
                 return (null, $"備註最多 {MobileOrderLimits.MaxCustomerNoteLength} 字");
             item.CustomerNote = customerNote;
@@ -182,5 +189,34 @@ public sealed class MobileOrderBuilder(AppDbContext db)
         }
 
         return (order, null);
+    }
+
+    /// <summary>
+    /// 顧客備註的字元過濾。換行等控制字元（Cc）與 Unicode 換行（U+2028 行分隔 Zl、U+2029 段分隔 Zp）會讓出單排版錯亂，換成空白；
+    /// Unicode 格式字元（Cf：由右至左覆寫 U+202E、隔離 U+2066–2069、零寬 U+200B–200F、BOM U+FEFF、Tag 字元 U+E0000–E007F 等）看不見，
+    /// 卻能讓 iPad 上的備註顯示被反轉或偽裝，直接移除。
+    /// 以 Rune（完整碼位）判斷而非逐 char（v44.4）：補充平面字元以 surrogate pair 編碼，逐 char 只會分類成 Surrogate，Tag 字元因此漏網；
+    /// emoji 同樣是 surrogate pair，以 Rune 判斷才會完整保留。不成對的 surrogate 由 EnumerateRunes 換成 U+FFFD。
+    /// 字數上限仍以 UTF-16 長度計（與資料庫欄位長度一致），emoji 算 2 字，與修改前相同。
+    /// 只套用在顧客端，店員輸入沿用 TextInput.Clean 不變。
+    /// </summary>
+    private static string CleanCustomerNote(string note)
+    {
+        var sb = new StringBuilder(note.Length);
+        foreach (var rune in note.EnumerateRunes())
+        {
+            switch (Rune.GetUnicodeCategory(rune))
+            {
+                case UnicodeCategory.Format:
+                    break;
+                case UnicodeCategory.Control or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator:
+                    sb.Append(' ');
+                    break;
+                default:
+                    sb.Append(rune.ToString());
+                    break;
+            }
+        }
+        return sb.ToString();
     }
 }

@@ -1,7 +1,17 @@
+# 容器日誌輪替（v44.4）：每個容器最多 5 個檔、每檔 10MB。寫在這裡而不只靠主機的 /etc/docker/daemon.json，
+# 換主機或 daemon.json 被改掉時仍有上限。輪替依大小而非時間：量少時舊內容會留到寫滿 50MB 或容器重建為止。
+# 只對新建立的容器生效：下次 `docker compose -f docker-compose.prod.yml up -d` 偵測到設定變更會重建容器才套用。
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   web:
     build: .
     restart: unless-stopped
+    logging: *default-logging
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       ConnectionStrings__DefaultConnection: "Server=db;Port=3306;Database=ManTingEatsDb;User=mantingeats_app;Password=${DB_APP_PASSWORD};"
@@ -17,6 +27,7 @@ services:
   db:
     image: mysql:8.0
     restart: unless-stopped
+    logging: *default-logging
     environment:
       MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
       MYSQL_DATABASE: ManTingEatsDb
@@ -40,6 +51,7 @@ services:
   caddy:
     image: caddy:2
     restart: unless-stopped
+    logging: *default-logging
     ports:
       - "80:80"
       - "443:443"

@@ -18,12 +18,13 @@ ssh root@主機IP
 
 | 項目 | 運作方式 |
 |---|---|
-| 資料庫備份 | 每天 **08:00** 由 crontab 執行 `scripts/backup-db.sh`，檔案為 gzip 壓縮的 `backups/*.sql.gz`（權限 600，只有 root 可讀），保留 7 天，紀錄寫入 `backups/backup.log` |
-| 整台主機備份 | Vultr 自動備份（Auto Backups） |
+| 資料庫備份 | 每天 **08:00** 由 crontab 執行 `scripts/backup-db.sh`，檔案為 gzip 壓縮的 `backups/*.sql.gz`（權限 600，只有 root 可讀），保留 7 天，紀錄寫入 `backups/backup.log`。**備份含客人 IP**：資料庫內手機點單的 IP 保留 7 天，備份再保留 7 天，所以 IP 最久約 14 天後才從備份消失；不要延長備份保留期限或把備份複製到別處長期保存（異地備份也要同樣 7 天輪替） |
+| 整台主機備份 | Vultr 自動備份（Auto Backups）；快照同樣含資料庫內 7 天內的 IP，保留期限依 Vultr 設定 |
 | HTTPS 憑證 | Caddy 於到期前自動續約 |
 | 服務自動重啟 | 三個服務皆為 `restart: unless-stopped`，程式當掉或主機重開機後自動恢復；web 會等 db 健康檢查通過才啟動 |
 | SSH 防護 | 只允許金鑰登入；fail2ban 於 10 分鐘內失敗 5 次即封鎖該 IP 1 小時（`fail2ban-client status sshd` 查看） |
-| 容器日誌上限 | `/etc/docker/daemon.json` 設定每個容器日誌最多 3 個檔、每檔 10MB，自動輪替，不會塞滿硬碟（2026-10-10 設定；只對設定後建立的容器生效，還原＝刪除該檔後 `systemctl restart docker`） |
+| 容器日誌上限 | `docker-compose.prod.yml` 為 web、db、caddy 設定每個容器日誌最多 5 個檔、每檔 10MB，自動輪替（v44.4；compose 的設定優先於 daemon.json，部署後 `up -d` 重建容器才生效）。主機另有 `/etc/docker/daemon.json` 預設最多 3 個檔、每檔 10MB（2026-10-10 設定；只對設定後建立的容器生效，還原＝刪除該檔後 `systemctl restart docker`） |
+| 網站日誌不含客人 IP | 正式環境不記錄 SQL 指令（`appsettings.json` 的 `Microsoft.EntityFrameworkCore.Database.Command` 為 Warning），程式日誌只記封鎖雜湊前 8 碼；客人 IP 主要只在資料庫 `MobileOrders.IpAddress`（7 天後清除）。殘留例外：資料庫查詢失敗時 EF 的 Error 日誌、Caddy 轉發失敗（例如部署期間 502）的錯誤日誌可能含 IP，量很少，受上方日誌上限限制，容器重建時一併清除。不要為了除錯在正式環境把這個等級調回 Information |
 
 ---
 
