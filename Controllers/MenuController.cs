@@ -73,6 +73,7 @@ public sealed class MenuController : Controller
             SupportsAddOns = command.SupportsAddOns,
             SupportsSpiceLevel = command.SupportsSpiceLevel,
             Code = command.Code,
+            DineInOnly = command.DineInOnly,
             // 新品項排在分類最後（v40），店長再依需要上移
             SortOrder = await NextItemSortOrderAsync(command.CategoryId)
         });
@@ -91,7 +92,7 @@ public sealed class MenuController : Controller
         }
 
         await SetCategoryOptionsAsync(item.CategoryId);
-        return View(new UpdateMenuItemCommand(item.Id, item.Name, item.CategoryId, item.Price, item.SupportsAddOns, item.SupportsSpiceLevel, item.Code));
+        return View(new UpdateMenuItemCommand(item.Id, item.Name, item.CategoryId, item.Price, item.SupportsAddOns, item.SupportsSpiceLevel, item.Code, item.DineInOnly));
     }
 
     [HttpPost]
@@ -125,6 +126,7 @@ public sealed class MenuController : Controller
         item.SupportsAddOns = command.SupportsAddOns;
         item.SupportsSpiceLevel = command.SupportsSpiceLevel;
         item.Code = command.Code;
+        item.DineInOnly = command.DineInOnly;
         await _db.SaveChangesAsync();
         TempData["Success"] = "已更新品項。";
         return RedirectToAction(nameof(Index));

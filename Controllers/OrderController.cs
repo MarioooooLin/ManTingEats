@@ -437,6 +437,21 @@ public sealed class OrderController : Controller
             newItems.Add(newItem);
         }
 
+        // 限內用品項（v47）：外帶單的卡片在畫面上已停用，但編號快速輸入、過時的頁面或改通路前加進清單的品項仍可能送來，
+        // 以資料庫當下的設定為準整批擋下；放在重試會再跑的這裡，並行衝突重試時也會重新檢查
+        if (order.Channel == OrderChannel.Takeout)
+        {
+            var menuItemIds = newItems.Select(i => i.MenuItemId).Distinct().ToList();
+            var menuItems = await _db.MenuItems.Where(m => menuItemIds.Contains(m.Id)).ToDictionaryAsync(m => m.Id);
+            // 依點餐順序列品名，訊息與店員清單上的順序一致
+            var violationNames = DineInOnlyRule.TakeoutViolationNames(newItems.Select(i => menuItems[i.MenuItemId]));
+            if (violationNames is not null)
+            {
+                TempData["Error"] = DineInOnlyRule.StaffAddMessage(violationNames);
+                return (RedirectToAction(nameof(Details), new { id = orderId }), []);
+            }
+        }
+
         newItems.ForEach(order.Items.Add);
         // 每次加點都重新加總，確保金額與品項清單一致（含加料）
         order.TotalAmount = ComputeTotal(order);
@@ -624,7 +639,10 @@ public sealed class OrderController : Controller
             return BadRequest("請選擇內用或外帶。");
         }
 
-        var order = await _db.Orders.SingleOrDefaultAsync(o => o.Id == orderId);
+        var order = await _db.Orders
+            .Include(o => o.Items)
+                .ThenInclude(i => i.MenuItem)
+            .SingleOrDefaultAsync(o => o.Id == orderId);
         if (order is null)
         {
             return NotFound();
@@ -634,6 +652,17 @@ public sealed class OrderController : Controller
         if (order.Status != OrderStatus.Open)
         {
             return Conflict("這張單已結帳或作廢，不能再改內用／外帶。請重新整理頁面。");
+        }
+
+        // 限內用品項（v47）：單裡還有啤酒等限內用品項時不能改外帶，需先移除；改內用不受影響。
+        // 已移除的品項會從資料庫刪掉，因此只看目前還在單上的品項；依品項當下的設定判斷
+        if (channel == OrderChannel.Takeout && order.Channel != channel)
+        {
+            var violationNames = DineInOnlyRule.TakeoutViolationNames(order.Items.OrderBy(i => i.Id).Select(i => i.MenuItem!));
+            if (violationNames is not null)
+            {
+                return Conflict(DineInOnlyRule.ChangeToTakeoutMessage(violationNames));
+            }
         }
 
         if (order.Channel != channel)

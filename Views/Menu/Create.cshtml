@@ -56,6 +56,12 @@
                         </div>
                         <div class="small text-muted">ℹ️ 開啟後，點餐時將顯示對應的客製化表單</div>
                     </div>
+                    @* 限內用（v47）：啤酒等外帶不能賣的品項；外帶單與手機外帶都不能點 *@
+                    <div class="form-check form-switch mb-3">
+                        <input asp-for="DineInOnly" class="form-check-input" role="switch" />
+                        <label asp-for="DineInOnly" class="form-check-label">限內用（不可外帶）</label>
+                        <div class="form-text">啤酒等外帶不能賣的品項；外帶單與手機外帶都不能點</div>
+                    </div>
                     <button type="submit" class="btn btn-primary">儲存</button>
                     <a asp-action="Index" class="btn btn-outline-secondary">取消</a>
                 </form>

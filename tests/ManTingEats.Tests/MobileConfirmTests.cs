@@ -222,6 +222,72 @@ public sealed class MobileConfirmTests : IDisposable
         Assert.Equal(MobileOrderStatus.Pending, LoadMobile(id).Status);
     }
 
+    // ── v47 限內用 ──
+
+    private void SetDineInOnly(params int[] ids)
+    {
+        using var db = _host.CreateDbContext();
+        foreach (var m in db.MenuItems.Where(m => ids.Contains(m.Id))) m.DineInOnly = true;
+        db.SaveChanges();
+    }
+
+    [Fact]
+    public async Task Confirm_TakeoutItemBecameDineInOnly_RejectedStaysPending()
+    {
+        // 顧客送出外帶點單後，店長才把品項改成限內用：確認時依當下菜單重驗，比照下架請客人到櫃台
+        var id = AddMobileOrder(OrderChannel.Takeout, items: [MobileItem(), MobileItem(CustomItemId, "爆辣冷麵", 120m, spice: 2)]);
+        SetDineInOnly(CustomItemId);
+
+        var result = await CreateConfirmer().ConfirmAsync(id, EmployeeId, _now);
+
+        Assert.Equal((false, "「爆辣冷麵」已改為限內用，請刪除此單並請客人到櫃台點餐"), (result.Success, result.Error));
+        Assert.Equal(MobileOrderStatus.Pending, LoadMobile(id).Status);
+        Assert.Equal(0, OrderCount());
+    }
+
+    [Fact]
+    public async Task Confirm_DineInWithDineInOnly_Allowed()
+    {
+        var id = AddMobileOrder(OrderChannel.DineIn);
+        SetDineInOnly(SimpleItemId);
+
+        var result = await CreateConfirmer().ConfirmAsync(id, EmployeeId, _now);
+
+        Assert.True(result.Success, result.Error);
+    }
+
+    [Fact]
+    public async Task Confirm_DeactivatedAndDineInOnly_DeactivatedMessageFirst()
+    {
+        // 兩者都要刪單請客人到櫃台；下架是更根本的原因（內用也點不到），沿用既有下架訊息
+        var id = AddMobileOrder(OrderChannel.Takeout, items: [MobileItem(), MobileItem(CustomItemId, "爆辣冷麵", 120m, spice: 2)]);
+        SetDineInOnly(SimpleItemId);
+        using (var db = _host.CreateDbContext())
+        {
+            db.MenuItems.Single(m => m.Id == CustomItemId).IsActive = false;
+            db.SaveChanges();
+        }
+
+        var result = await CreateConfirmer().ConfirmAsync(id, EmployeeId, _now);
+
+        Assert.Equal("『爆辣冷麵』已下架或加料已停用，請刪除此單並請客人到櫃台點餐", result.Error);
+        Assert.Equal(MobileOrderStatus.Pending, LoadMobile(id).Status);
+    }
+
+    [Fact]
+    public async Task ConfirmAsNew_DineInOnly_Allowed()
+    {
+        // 改開新單一律內用；點單通路即使是外帶（理論上加點送出時已強制內用），也不檢查限內用
+        var targetId = _host.SeedOrder(OrderStatus.Completed, Item(isPrinted: true));
+        var id = AddMobileOrder(OrderChannel.Takeout, targetOrderId: targetId);
+        SetDineInOnly(SimpleItemId);
+
+        var result = await CreateConfirmer().ConfirmAsNewAsync(id, EmployeeId, _now);
+
+        Assert.True(result.Success, result.Error);
+        Assert.Equal(OrderChannel.DineIn, _host.LoadOrder(result.OrderId!.Value).Channel);
+    }
+
     [Fact]
     public async Task Confirm_StatusExpired_SaysExpiredNotHandled()
     {

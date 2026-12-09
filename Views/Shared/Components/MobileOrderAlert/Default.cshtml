@@ -9,16 +9,17 @@
     <span class="small fw-normal">點此處理</span>
 </a>
 @* 提示音控制項（v44.2，Ruling 9）：有金鑰才輸出。獨立於上面的連結（按鈕不能放進 <a>）。
-   count=0 且未開啟：低調的「開啟提示音」；count>0 且未開啟：醒目的「🔇 提示音未開啟，點此開啟」；已開啟：「🔔 提示音已開啟」常駐 *@
+   count=0 且未開啟：低調的「開啟提示音」；count>0 且未開啟：醒目的「🔇 提示音未開啟，點此開啟」；已開啟：「🔔 提示音已開啟」常駐。
+   v47：低調按鈕只在點餐頁（IsOrderPage）顯示；其他頁 count=0 時整個控制項隱藏，有待確認點單才出現醒目 🔇，已開啟則顯示標示 *@
 @if (Model.HasKey)
 {
-    <div id="mobileOrderSoundBar" class="mb-2">
+    <div id="mobileOrderSoundBar" class="mb-2@(!Model.IsOrderPage && Model.Count == 0 ? " d-none" : "")" data-order-page="@(Model.IsOrderPage ? "true" : "false")">
         <button type="button" id="mobileOrderSoundBtn"
                 class="alert alert-danger mobile-order-alert w-100 text-start fw-bold border-danger@(Model.Count > 0 ? "" : " d-none")">
             🔇 提示音未開啟，點此開啟
         </button>
         <button type="button" id="mobileOrderSoundBtnQuiet"
-                class="btn btn-outline-secondary btn-sm@(Model.Count > 0 ? " d-none" : "")">開啟提示音</button>
+                class="btn btn-outline-secondary btn-sm@(Model.Count > 0 || !Model.IsOrderPage ? " d-none" : "")">開啟提示音</button>
         <span id="mobileOrderSoundOn" class="small text-muted d-none">🔔 提示音已開啟</span>
         <span id="mobileOrderSoundError" class="small text-danger ms-2 d-none" role="alert"></span>
     </div>
@@ -32,6 +33,9 @@
         var soundBtnQuiet = document.getElementById('mobileOrderSoundBtnQuiet');
         var soundOnTag = document.getElementById('mobileOrderSoundOn');
         var soundError = document.getElementById('mobileOrderSoundError');
+        var soundBar = document.getElementById('mobileOrderSoundBar');
+        // 是否為點餐頁由伺服器依路由判斷，前端只讀 data 屬性，不比對網址
+        var isOrderPage = !!soundBar && soundBar.getAttribute('data-order-page') === 'true';
         var url = alertBox.getAttribute('data-count-url');
         var queueUrl = alertBox.getAttribute('data-queue-url');
         var last = parseInt(alertBox.getAttribute('data-count'), 10) || 0;
@@ -92,8 +96,11 @@
             if (!soundBtn) return;   // 沒有金鑰，沒有提示音控制項
             // 未開啟：有待確認的單顯示醒目按鈕，沒有時顯示低調按鈕；已開啟：只留常駐標示
             soundBtn.classList.toggle('d-none', last === 0 || soundOn);
-            soundBtnQuiet.classList.toggle('d-none', last > 0 || soundOn);
+            // 低調按鈕只在點餐頁；其他頁 0 張時整個控制項隱藏（醒目 🔇 本來就只在 last > 0 才顯示）
+            soundBtnQuiet.classList.toggle('d-none', !isOrderPage || last > 0 || soundOn);
             soundOnTag.classList.toggle('d-none', !soundOn);
+            // 非點餐頁 0 張時整個提示音區隱藏（含 🔔 標示、錯誤訊息與 mb-2 留白）；soundOn 狀態保留，張數回升時恢復顯示
+            if (soundBar) soundBar.classList.toggle('d-none', !isOrderPage && last === 0);
         }
 
         function showSoundError(message) {

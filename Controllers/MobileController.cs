@@ -248,7 +248,7 @@ public sealed class MobileController(
             .Select(c => new MobileMenuCategory(c.Id, c.Name,
                 db.MenuItems.Where(m => m.CategoryId == c.Id && m.IsActive)
                     .OrderBy(m => m.SortOrder).ThenBy(m => m.Id)
-                    .Select(m => new MobileMenuItem(m.Id, m.Name, m.Price, m.SupportsAddOns, m.SupportsSpiceLevel))
+                    .Select(m => new MobileMenuItem(m.Id, m.Name, m.Price, m.SupportsAddOns, m.SupportsSpiceLevel, m.DineInOnly))
                     .ToList()))
             .ToListAsync();
 

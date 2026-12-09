@@ -530,4 +530,72 @@ public sealed class MobileSubmitTests : IDisposable
         Assert.IsType<ViewResult>(await Create().Order(id));
         Assert.IsType<NotFoundResult>(await Create("someone-else").Order(id));
     }
+
+    // ── v47 限內用 ──
+
+    private async Task SetDineInOnlyAsync(params int[] ids)
+    {
+        await using var db = _host.CreateDbContext();
+        foreach (var m in db.MenuItems.Where(m => ids.Contains(m.Id))) m.DineInOnly = true;
+        await db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task Submit_TakeoutWithDineInOnly_Rejected()
+    {
+        // 前端只是提早提示，伺服器仍要擋：頁面是舊的或表單被改過都可能送到這裡
+        await SetDineInOnlyAsync(DrinkItemId);
+
+        var r = await Submit(Cmd(OrderChannel.Takeout, Item(), Item(DrinkItemId), Item(DrinkItemId, 2)));
+
+        Assert.Equal("「冬瓜茶」限內用，請改選內用或移除", Error(r));
+        await AssertRejectedAsync(r);
+    }
+
+    [Fact]
+    public async Task Submit_DineInWithDineInOnly_Allowed()
+    {
+        await SetDineInOnlyAsync(DrinkItemId);
+
+        Assert.IsType<RedirectToActionResult>(await Submit(Cmd(OrderChannel.DineIn, Item(DrinkItemId))));
+        Assert.Equal(OrderChannel.DineIn, (await LoadSingleAsync()).Channel);
+    }
+
+    [Fact]
+    public async Task Submit_AddOnWithDineInOnly_Allowed()
+    {
+        // 加點一律內用：即使表單通路被改成外帶，也不受限內用影響
+        await SetDineInOnlyAsync(DrinkItemId);
+        var targetId = _host.SeedOrder(OrderStatus.Open, OrderControllerTestHost.Item(isPrinted: true));
+        await using (var db = _host.CreateDbContext())
+        {
+            db.Orders.Single(o => o.Id == targetId).Channel = OrderChannel.DineIn;
+            db.MobileOrders.Add(new MobileOrder
+            {
+                Channel = OrderChannel.DineIn, Status = MobileOrderStatus.Confirmed, SubmittedAt = EveningUtc.AddMinutes(-30),
+                ExpiresAt = EveningUtc.AddMinutes(-20), BusinessDate = TaipeiTime.BusinessDateOfUtc(EveningUtc),
+                DeviceHash = MobileDevice.Hash("dev1"), KeyVersion = 1, ResultOrderId = targetId, TotalAmount = 100m,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var r = await Submit(new MobileSubmitCommand(OrderChannel.Takeout, [Item(DrinkItemId)], targetId));
+
+        Assert.IsType<RedirectToActionResult>(r);
+        await using var check = _host.CreateDbContext();
+        var added = await check.MobileOrders.SingleAsync(o => o.TargetOrderId == targetId);
+        Assert.Equal(OrderChannel.DineIn, added.Channel);
+    }
+
+    [Fact]
+    public async Task Menu_DineInOnlyFlagPassedToView()
+    {
+        await SetDineInOnlyAsync(DrinkItemId);
+
+        var model = Assert.IsType<MobileMenuViewModel>(Assert.IsType<ViewResult>(await Create().Index(null)).Model);
+
+        var items = model.Categories.SelectMany(c => c.Items).ToDictionary(i => i.Id);
+        Assert.True(items[DrinkItemId].DineInOnly);
+        Assert.False(items[OrderControllerTestHost.SimpleItemId].DineInOnly);
+    }
 }

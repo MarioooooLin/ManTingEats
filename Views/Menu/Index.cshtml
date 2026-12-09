@@ -64,7 +64,7 @@
                                     <span class="menu-item-code">@item.Code</span>
                                 }
                                 <a asp-action="Edit" asp-route-id="@item.Id" class="row-link-title">@item.Name</a>
-                                @if (item.SupportsAddOns || item.SupportsSpiceLevel)
+                                @if (item.SupportsAddOns || item.SupportsSpiceLevel || item.DineInOnly)
                                 {
                                     <div class="menu-item-tags">
                                         @if (item.SupportsAddOns)
@@ -73,7 +73,11 @@
                                         }
                                         @if (item.SupportsSpiceLevel)
                                         {
-                                            <span class="badge badge-soft-warning">可調辣</span>
+                                            <span class="badge badge-soft-warning me-1">可調辣</span>
+                                        }
+                                        @if (item.DineInOnly)
+                                        {
+                                            <span class="badge badge-soft-secondary">限內用</span>
                                         }
                                     </div>
                                 }
@@ -266,6 +270,7 @@
     "品項依分類分開編輯：點上方的分類按鈕切換；不記得在哪個分類時，用<strong>搜尋</strong>找品名或編號（不分分類）。",
     "按住左邊的<strong>≡</strong>上下拖曳就能排序，放開即儲存；品項和分類的順序就是點餐頁的排列。",
     "點整列進入編輯；品項<strong>編號</strong>要和紙本點單一致，點餐時才能用編號快速輸入。",
+    "啤酒等外帶不能賣的品項，在編輯頁開啟<strong>限內用</strong>：外帶單與手機外帶都不能點，內用與加點不受影響。",
     "<strong>下架</strong>、<strong>停用</strong>不會刪除資料，收在各頁最下方，展開就能編輯或重新上架；歷史訂單和報表不受影響。",
     "備註選項可設定<strong>所有分類共用</strong>或某個分類專屬，點餐時顯示共用加上該分類專屬的選項。"
 })

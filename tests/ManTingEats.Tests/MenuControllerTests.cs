@@ -279,6 +279,41 @@ public sealed class MenuControllerTests : IDisposable
         Assert.Equal(["冬瓜茶", "爆辣冷麵", "酸梅湯"], model.ActiveMenuItems.Select(m => m.Name));
     }
 
+    // ── 限內用（v47） ───────────────────────────────────────────
+
+    [Fact]
+    public async Task Create_DineInOnly_Saved()
+    {
+        await CreateController().Create(new CreateMenuItemCommand("啤酒", OrderControllerTestHost.CategoryId, 60m, DineInOnly: true));
+        await CreateController().Create(new CreateMenuItemCommand("麻醬麵", OrderControllerTestHost.CategoryId, 80m));
+
+        using var db = _host.CreateDbContext();
+        Assert.True(db.MenuItems.Single(m => m.Name == "啤酒").DineInOnly);
+        Assert.False(db.MenuItems.Single(m => m.Name == "麻醬麵").DineInOnly);
+    }
+
+    [Fact]
+    public async Task Update_DineInOnly_Saved()
+    {
+        var itemId = OrderControllerTestHost.SimpleItemId;
+        var view = Assert.IsType<ViewResult>(await CreateController().Edit(itemId));
+        Assert.False(Assert.IsType<UpdateMenuItemCommand>(view.Model).DineInOnly);
+
+        await CreateController().Edit(new UpdateMenuItemCommand(itemId, "酸梅湯", OrderControllerTestHost.CategoryId, 100m, DineInOnly: true));
+
+        using (var db = _host.CreateDbContext())
+        {
+            Assert.True(db.MenuItems.Single(m => m.Id == itemId).DineInOnly);
+        }
+        var reload = Assert.IsType<ViewResult>(await CreateController().Edit(itemId));
+        Assert.True(Assert.IsType<UpdateMenuItemCommand>(reload.Model).DineInOnly);
+
+        // 取消勾選要能存回 false
+        await CreateController().Edit(new UpdateMenuItemCommand(itemId, "酸梅湯", OrderControllerTestHost.CategoryId, 100m));
+        using var db2 = _host.CreateDbContext();
+        Assert.False(db2.MenuItems.Single(m => m.Id == itemId).DineInOnly);
+    }
+
     // ── 品項編號（v35） ─────────────────────────────────────────
 
     [Fact]

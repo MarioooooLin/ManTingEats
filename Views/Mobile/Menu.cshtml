@@ -4,6 +4,9 @@
 @{
     ViewData["Title"] = "手機點餐";
     var isAddOn = Model.AddOnTargetOrderId is not null;
+    // 限內用品項 Id → 去 emoji 品名（v47），供送出前提示組字，與伺服器 DineInOnlyRule 同一套去 emoji
+    var dineInOnlyNames = Model.Categories.SelectMany(c => c.Items).Where(i => i.DineInOnly)
+        .ToDictionary(i => i.Id, i => OrderTicket.StripEmoji(i.Name));
 }
 @* 顧客點餐頁（v44.1）：文字菜單、客製化面板、我的點單。購物車存在手機 localStorage（鍵含營業日），
    送出由 POST /m/Submit 處理，價格全部由伺服器重算；這裡顯示的金額只是原價參考。 *@
@@ -65,7 +68,8 @@ else
     {
         <div class="m-item">
             <div>
-                <div class="m-item-name">@item.Name</div>
+                @* 限內用（v47）：照常可加入；選外帶送出時才擋，先標出來讓顧客點之前就知道 *@
+                <div class="m-item-name">@item.Name@if (item.DineInOnly) {<span class="badge badge-soft-warning ms-1 align-middle">限內用</span>}</div>
                 <div class="m-item-price">$@item.Price.ToString("F0")</div>
             </div>
             <button type="button" class="btn btn-primary m-btn" data-add="@item.Id" aria-label="加入 @item.Name">加入</button>
@@ -100,6 +104,8 @@ else
     {
         <div class="m-section-title">請選擇</div>
         <div class="text-danger fw-bold mb-2" id="channelHint" role="alert" hidden>請先選內用或外帶</div>
+        @* 限內用（v47）：選外帶且購物車有限內用品項時，送出前先提示（文字由腳本填入，與伺服器訊息相同） *@
+        <div class="text-danger fw-bold mb-2" id="dineInOnlyHint" role="alert" hidden></div>
         <div class="btn-group w-100 m-channel" role="group" aria-label="內用或外帶">
             <input type="radio" class="btn-check" name="Channel" id="chDineIn" value="DineIn" autocomplete="off" required />
             <label class="btn btn-outline-primary" for="chDineIn">內用</label>
@@ -186,6 +192,9 @@ else
         var DEFAULT_SPICE = @OrderLimits.DefaultSpiceLevel;
         var MAX_NOTE_LEN = @MobileOrderLimits.MaxCustomerNoteLength;
         var MAX_NOTE = @(MobileOrderLimits.MaxKitchenNoteLength - MobileOrderLimits.ReservedPackagingNoteLength);
+        // 限內用（v47）：品名（去 emoji）與訊息範本都由伺服器給，前端提示與伺服器擋下時的文字一字不差
+        var DINE_IN_ONLY_NAMES = @Json.Serialize(dineInOnlyNames);
+        var DINE_IN_ONLY_MSG = @Json.Serialize(DineInOnlyRule.MobileSubmitMessage("{names}"));
 
         var menu = {};      // id -> { id, name, price, supportsAddOns, supportsSpiceLevel, categoryId }
         CATEGORIES.forEach(function (c) { c.items.forEach(function (i) { i.categoryId = c.id; menu[i.id] = i; }); });
@@ -290,6 +299,7 @@ else
             document.getElementById('barTotal').textContent = money(total);
             document.getElementById('cartBar').hidden = empty;
             refreshSubmit();
+            refreshDineInOnlyHint();
         }
 
         // 加點一律內用（隱藏欄位），不需要選
@@ -309,9 +319,42 @@ else
             try { first.focus({ preventScroll: true }); } catch (e) { first.focus(); }
             channelHint.scrollIntoView({ block: 'center', behavior: 'smooth' });
         }
+        // ── 限內用（v47）：選外帶時購物車不能有限內用品項；這裡只是提早提示，伺服器送出時仍會擋 ──
+        var dineInOnlyHint = document.getElementById('dineInOnlyHint');
+        // 回傳購物車中限內用品名（依購物車順序、去重、以「、」連接，與伺服器相同）；沒有時回傳 null
+        function dineInOnlyNamesInCart() {
+            var names = [];
+            cart.forEach(function (l) {
+                var name = DINE_IN_ONLY_NAMES[l.menuItemId];
+                if (name !== undefined && names.indexOf(name) < 0) { names.push(name); }
+            });
+            return names.length ? names.join('、') : null;
+        }
+        function takeoutChosen() {
+            var picked = document.querySelector('input[name="Channel"]:checked');
+            return !IS_ADD_ON && !!picked && picked.value === 'Takeout';
+        }
+        // 用函式取代：品名含 $ 時，字串取代會被當成 $& 等特殊樣式
+        function dineInOnlyMessage(names) {
+            return DINE_IN_ONLY_MSG.replace('{names}', function () { return names; });
+        }
+        function showDineInOnlyHint(names) {
+            dineInOnlyHint.textContent = dineInOnlyMessage(names);
+            dineInOnlyHint.hidden = false;
+            dineInOnlyHint.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        }
+        // 提示顯示中時，移除品項後重新判斷：都移除了就收起，還剩的就更新品名
+        function refreshDineInOnlyHint() {
+            if (!dineInOnlyHint || dineInOnlyHint.hidden) { return; }
+            var names = takeoutChosen() ? dineInOnlyNamesInCart() : null;
+            if (names) { dineInOnlyHint.textContent = dineInOnlyMessage(names); } else { dineInOnlyHint.hidden = true; }
+        }
+
         document.querySelectorAll('input[name="Channel"]').forEach(function (r) {
             r.addEventListener('change', function () {
                 if (channelHint) { channelHint.hidden = true; }
+                // 改選內用就不再適用；再選回外帶時等送出才重新提示
+                if (dineInOnlyHint) { dineInOnlyHint.hidden = true; }
                 refreshSubmit();
             });
         });
@@ -437,6 +480,8 @@ else
         document.getElementById('submitForm').addEventListener('submit', function (e) {
             if (cart.length === 0) { e.preventDefault(); return; }
             if (!channelChosen()) { e.preventDefault(); showChannelHint(); return; }
+            var dineInOnly = takeoutChosen() ? dineInOnlyNamesInCart() : null;
+            if (dineInOnly) { e.preventDefault(); showDineInOnlyHint(dineInOnly); return; }
             var box = document.getElementById('hiddenFields');
             box.textContent = '';
             function add(name, value) {

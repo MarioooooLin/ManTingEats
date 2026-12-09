@@ -1,6 +1,7 @@
 namespace ManTingEats.Models;
 
-public sealed record MobileMenuItem(int Id, string Name, decimal Price, bool SupportsAddOns, bool SupportsSpiceLevel);
+/// <summary>DineInOnly（v47）：品名旁顯示「限內用」，並讓前端在選外帶送出前先提示（伺服器仍會擋）。</summary>
+public sealed record MobileMenuItem(int Id, string Name, decimal Price, bool SupportsAddOns, bool SupportsSpiceLevel, bool DineInOnly);
 
 public sealed record MobileMenuCategory(int Id, string Name, List<MobileMenuItem> Items);
 

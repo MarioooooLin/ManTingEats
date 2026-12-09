@@ -208,12 +208,40 @@ public sealed class MobileQueueTests : IDisposable
         Assert.False(model.HasKey);
     }
 
-    private async Task<MobileOrderAlertViewModel> InvokeAlertAsync(bool withKey)
+    // v47：只有 Order/Index 是點餐頁，前端依此決定低調的「開啟提示音」按鈕是否顯示
+    [Theory]
+    [InlineData("Order", "Index", true)]
+    [InlineData("Order", "Details", false)]
+    [InlineData("Menu", "Index", false)]
+    [InlineData(null, null, false)]
+    public async Task AlertComponent_IsOrderPage_OnlyForOrderIndex(string? controller, string? action, bool expected)
+    {
+        var model = await InvokeAlertAsync(withKey: true, controller, action);
+
+        Assert.Equal(expected, model.IsOrderPage);
+    }
+
+    private async Task<MobileOrderAlertViewModel> InvokeAlertAsync(bool withKey, string? controller = null, string? action = null)
     {
         var db = _host.CreateDbContext();
         var settings = new MobileOrderSettings(db, new EphemeralDataProtectionProvider());
         if (withKey) await settings.RotateKeyAsync();
-        var result = await new MobileOrderAlertViewComponent(db, settings, new FixedTime(_now)).InvokeAsync();
+        var component = new MobileOrderAlertViewComponent(db, settings, new FixedTime(_now));
+        if (controller is not null)
+        {
+            var routeData = new Microsoft.AspNetCore.Routing.RouteData();
+            routeData.Values["controller"] = controller;
+            routeData.Values["action"] = action;
+            component.ViewComponentContext = new Microsoft.AspNetCore.Mvc.ViewComponents.ViewComponentContext
+            {
+                ViewContext = new Microsoft.AspNetCore.Mvc.Rendering.ViewContext
+                {
+                    HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext(),
+                    RouteData = routeData,
+                },
+            };
+        }
+        var result = await component.InvokeAsync();
         return Assert.IsType<MobileOrderAlertViewModel>(Assert.IsType<Microsoft.AspNetCore.Mvc.ViewComponents.ViewViewComponentResult>(result).ViewData!.Model);
     }
 

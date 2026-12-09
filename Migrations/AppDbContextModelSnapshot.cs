@@ -400,6 +400,9 @@ namespace ManTingEats.Migrations
                     b.Property<int?>("Code")
                         .HasColumnType("int");
 
+                    b.Property<bool>("DineInOnly")
+                        .HasColumnType("tinyint(1)");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("tinyint(1)");
 

@@ -616,6 +616,130 @@ public sealed class OrderControllerTests : IDisposable
         Assert.Equal(OrderLimits.MaxPendingItems * 2, _host.LoadOrder(orderId).Items.Count);
     }
 
+    // ── 限內用品項（v47） ───────────────────────────────────────
+
+    /// <summary>新增一個限內用品項（例如啤酒）；測試主機的預設菜單沒有限內用品項，既有測試不受影響。</summary>
+    private int SeedDineInOnlyItem(string name = "啤酒")
+    {
+        using var db = _host.CreateDbContext();
+        var item = new MenuItem { Name = name, Price = 80m, CategoryId = CategoryId, DineInOnly = true };
+        db.MenuItems.Add(item);
+        db.SaveChanges();
+        return item.Id;
+    }
+
+    private void SetChannel(int orderId, OrderChannel channel)
+    {
+        using var db = _host.CreateDbContext();
+        db.Orders.Find(orderId)!.Channel = channel;
+        db.SaveChanges();
+    }
+
+    [Fact]
+    public async Task AddItems_TakeoutWithDineInOnly_Rejected()
+    {
+        // 編號快速輸入（12*2）繞過卡片禁用時，伺服器仍要擋下
+        var beerId = SeedDineInOnlyItem();
+        var orderId = _host.SeedOrder();   // 預設外帶
+        var controller = _host.CreateController();
+
+        await controller.AddItems(orderId, Batch(AddCommand(beerId, quantity: 2)));
+
+        Assert.Equal("「啤酒」限內用，外帶單不能點", controller.TempData["Error"]);
+        Assert.Empty(_host.LoadOrder(orderId).Items);
+    }
+
+    [Fact]
+    public async Task AddItems_TakeoutMixedBatch_RejectedWhole()
+    {
+        // 混合一般品項與限內用品項：整批擋下，不能只加一般品項
+        var beerId = SeedDineInOnlyItem();
+        var taiwanBeerId = SeedDineInOnlyItem("台啤");
+        var orderId = _host.SeedOrder();
+        var controller = _host.CreateController();
+
+        await controller.AddItems(orderId, Batch(AddCommand(SimpleItemId), AddCommand(beerId), AddCommand(taiwanBeerId), AddCommand(beerId)));
+
+        Assert.Equal("「啤酒、台啤」限內用，外帶單不能點", controller.TempData["Error"]);
+        var order = _host.LoadOrder(orderId);
+        Assert.Empty(order.Items);
+        Assert.Equal(0m, order.TotalAmount);
+    }
+
+    [Fact]
+    public async Task AddItems_DineInWithDineInOnly_Allowed()
+    {
+        var beerId = SeedDineInOnlyItem();
+        var orderId = _host.SeedOrder();
+        SetChannel(orderId, OrderChannel.DineIn);
+        var controller = _host.CreateController();
+
+        await controller.AddItems(orderId, Batch(AddCommand(SimpleItemId), AddCommand(beerId)));
+
+        Assert.Null(controller.TempData["Error"]);
+        Assert.Equal(2, _host.LoadOrder(orderId).Items.Count);
+    }
+
+    [Fact]
+    public async Task ChangeChannel_ToTakeoutWithDineInOnlyItem_Rejected()
+    {
+        // 與「已結帳不能改」相同的 409＋訊息，前端沿用同一個錯誤顯示
+        var beerId = SeedDineInOnlyItem();
+        var orderId = _host.SeedOrder(OrderStatus.Open, Item(), Item(menuItemId: beerId, unitPrice: 80m, isPrinted: true));
+        SetChannel(orderId, OrderChannel.DineIn);
+
+        var result = await _host.CreateController().ChangeChannel(orderId, OrderChannel.Takeout);
+
+        var conflict = Assert.IsType<ConflictObjectResult>(result);
+        Assert.Equal("這張單有限內用品項（啤酒），不能改外帶", conflict.Value);
+        Assert.Equal(OrderChannel.DineIn, _host.LoadOrder(orderId).Channel);
+    }
+
+    [Fact]
+    public async Task ChangeChannel_ToTakeoutWithPendingEditedDineInOnlyItem_Rejected()
+    {
+        // v46 改單待出（已出單後被修改、IsPrinted 變回 false）的限內用品項仍在單上，同樣不能改外帶
+        var beerId = SeedDineInOnlyItem();
+        var beer = Item(quantity: 2, menuItemId: beerId, unitPrice: 80m);
+        beer.PrintedSnapshot = OrderItemSnapshot.Serialize(new ItemContent(1, null, null, []));
+        var orderId = _host.SeedOrder(OrderStatus.Open, Item(isPrinted: true), beer);
+        SetChannel(orderId, OrderChannel.DineIn);
+
+        var result = await _host.CreateController().ChangeChannel(orderId, OrderChannel.Takeout);
+
+        var conflict = Assert.IsType<ConflictObjectResult>(result);
+        Assert.Equal("這張單有限內用品項（啤酒），不能改外帶", conflict.Value);
+        Assert.Equal(OrderChannel.DineIn, _host.LoadOrder(orderId).Channel);
+    }
+
+    [Fact]
+    public async Task ChangeChannel_ToTakeoutAfterDineInOnlyRemoved_Allowed()
+    {
+        var beerId = SeedDineInOnlyItem();
+        var orderId = _host.SeedOrder(OrderStatus.Open, Item(), Item(menuItemId: beerId, unitPrice: 80m));
+        SetChannel(orderId, OrderChannel.DineIn);
+        var beerLineId = _host.LoadOrder(orderId).Items.Single(i => i.MenuItemId == beerId).Id;
+        await _host.CreateController().RemoveItem(orderId, beerLineId);
+
+        var result = await _host.CreateController().ChangeChannel(orderId, OrderChannel.Takeout);
+
+        Assert.IsType<NoContentResult>(result);
+        Assert.Equal(OrderChannel.Takeout, _host.LoadOrder(orderId).Channel);
+    }
+
+    [Fact]
+    public async Task ChangeChannel_ToDineIn_Unaffected()
+    {
+        // 改內用不檢查；外帶單理論上不會有限內用品項，但即使有（例如品項事後才改為限內用）也照常改內用
+        var beerId = SeedDineInOnlyItem();
+        var orderId = _host.SeedOrder(OrderStatus.Open, Item(menuItemId: beerId, unitPrice: 80m));
+
+        var result = await _host.CreateController().ChangeChannel(orderId, OrderChannel.DineIn);
+
+        Assert.IsType<NoContentResult>(result);
+        Assert.Equal(OrderChannel.DineIn, _host.LoadOrder(orderId).Channel);
+    }
+
     [Fact]
     public async Task RemoveItem_RecalculatesTotal()
     {

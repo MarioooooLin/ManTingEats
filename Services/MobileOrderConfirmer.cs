@@ -84,6 +84,16 @@ public sealed class MobileOrderConfirmer(AppDbContext db, OrderItemFactory f, Or
             built.Add(item);
         }
 
+        // 限內用（v47）：顧客送出外帶後店長才把品項改成限內用，依當下菜單重驗，比照下架請客人到櫃台。
+        // 放在下架檢查之後：兩者同時成立時以下架訊息為準（內用也點不到，改內用也沒用）。
+        // 改開新單一律內用、加點併入內用單，都不檢查
+        if (!asNew && mobile.TargetOrderId is null && mobile.Channel == OrderChannel.Takeout)
+        {
+            var menus = await db.MenuItems.AsNoTracking().Where(m => menuIds.Contains(m.Id)).ToDictionaryAsync(m => m.Id);
+            if (DineInOnlyRule.TakeoutViolationNames(mobile.Items.Select(i => menus[i.MenuItemId])) is { } dineInOnlyNames)
+                return Fail(DineInOnlyRule.MobileConfirmMessage(dineInOnlyNames));
+        }
+
         if (!asNew && mobile.TargetOrderId is { } targetOrderId) return await MergeAsync(mobile, targetOrderId, built, employeeId, utcNow);
 
         // 價格以確認當下的菜單為準（spec §5 第 8 點），總額上限也照目前價格檢查

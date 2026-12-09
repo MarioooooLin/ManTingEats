@@ -84,6 +84,10 @@ public sealed class MobileOrderBuilder(AppDbContext db)
             .Where(m => itemIds.Contains(m.Id) && m.IsActive && m.Category.IsActive)
             .ToDictionaryAsync(m => m.Id);
         if (menuItems.Count != itemIds.Count) return (null, MenuChangedMessage);
+        // 限內用（v47）：前端選外帶時已先提示，這裡仍要擋（舊頁面或改過的表單）。加點上面已強制內用，不會進到這裡
+        if (channel == OrderChannel.Takeout
+            && DineInOnlyRule.TakeoutViolationNames(cmd.Items.Select(i => menuItems[i.MenuItemId])) is { } dineInOnlyNames)
+            return (null, DineInOnlyRule.MobileSubmitMessage(dineInOnlyNames));
 
         var addOnIds = cmd.Items.SelectMany(i => i.AddOns ?? []).Select(a => a.AddOnId).Distinct().ToList();
         var addOns = await db.AddOns.AsNoTracking()

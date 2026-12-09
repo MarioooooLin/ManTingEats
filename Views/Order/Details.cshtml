@@ -70,6 +70,7 @@
         "清單確認好後按<strong>送出並出單</strong>，廚房單會自動印出。用手機點的單不會出單，要到 iPad 按<strong>確認訂單</strong>。",
         "內用出完單會回到點餐頁，等客人吃完再來結帳；外帶出完單會直接跳出結帳視窗。",
         "開錯內用／外帶，或客人改變主意：按單號旁的<strong>改外帶</strong>／<strong>改內用</strong>，按錯再按一次就改回來。已出的單不會重印；本次點餐清單不會被清掉。",
+        "標有<strong>限內用</strong>的品項（例如啤酒）外帶單不能點，卡片按不下去；客人要點請先按<strong>改內用</strong>。單裡有限內用品項時不能改外帶，要先移除該品項。",
         "已送出的品項要改份數、辣度、加料或備註：在下方明細按<strong>修改</strong>，改好按<strong>儲存修改</strong>。已出單的會自動印一張<strong>改單</strong>給廚房；改單沒印出來前不能結帳。不要了請按<strong>移除</strong>。",
         "點錯或客人不要的品項，在下方明細按<strong>移除</strong>，金額會自動扣掉；已出單的請先確認廚房做了沒。最後一道已出單的品項不能移除，整張不要就<strong>作廢</strong>。",
         "結帳：按<strong>結帳</strong>，收剛好就按<strong>收剛好，直接結帳</strong>；要找零就輸入收款金額，要打折、抹零就按<strong>給折扣</strong>。"
@@ -173,11 +174,19 @@
                                         @foreach (var menuItem in group)
                                         {
                                             var isCustomized = menuItem.SupportsAddOns || menuItem.SupportsSpiceLevel;
+                                            @* 限內用品項（v47）：內用、外帶單都顯示小標；外帶單時停用卡片，點擊與連點都不會加入。
+                                               data-dine-in-only-message 供改通路後重新切換停用狀態、編號快速輸入時提示，訊息與伺服器一致；
+                                               data-dine-in-only-name（去 emoji）供本次點餐清單組外帶提示時，品名與伺服器訊息一致 *@
+                                            var dineInOnlyName = menuItem.DineInOnly ? ManTingEats.Services.OrderTicket.StripEmoji(menuItem.Name) : null;
+                                            var dineInOnlyMessage = dineInOnlyName is null ? null : ManTingEats.Services.DineInOnlyRule.StaffAddMessage(dineInOnlyName);
                                             <div class="col" data-menu-item-id="@menuItem.Id">
                                                 <button type="button" class="btn btn-outline-primary w-100 py-3 position-relative menu-item-card"
                                                         data-id="@menuItem.Id" data-name="@menuItem.Name" data-price="@menuItem.Price.ToString("F0")" data-category-id="@menuItem.CategoryId" data-code="@menuItem.Code"
                                                         data-supports-addons="@menuItem.SupportsAddOns.ToString().ToLowerInvariant()"
-                                                        data-supports-spice="@menuItem.SupportsSpiceLevel.ToString().ToLowerInvariant()">
+                                                        data-supports-spice="@menuItem.SupportsSpiceLevel.ToString().ToLowerInvariant()"
+                                                        data-dine-in-only-message="@dineInOnlyMessage"
+                                                        data-dine-in-only-name="@dineInOnlyName"
+                                                        disabled="@(menuItem.DineInOnly && order.Channel == OrderChannel.Takeout)">
                                                     <div class="fw-bold">
                                                         @if (menuItem.Code is not null)
                                                         {
@@ -186,6 +195,10 @@
                                                         @menuItem.Name
                                                     </div>
                                                     <div class="small text-muted">$@menuItem.Price.ToString("F0")</div>
+                                                    @if (menuItem.DineInOnly)
+                                                    {
+                                                        <div class="small"><span class="badge badge-soft-warning">限內用</span></div>
+                                                    }
                                                     @if (isCustomized)
                                                     {
                                                         <div class="small text-primary">可客製化</div>
@@ -216,9 +229,12 @@
                             <h6 class="fw-bold">本次點餐（尚未送出）</h6>
                             <p class="text-muted mb-0" id="cartEmptyHint">點選菜單品項加入清單，選完一次送出。</p>
                             <div id="cartSection" hidden>
+                                @* 限內用提示（v47）：內用時加進清單的限內用品項，改外帶後仍留在清單，提示店員移除或改回內用 *@
+                                <div id="cartDineInOnlyWarning" class="text-danger small mb-2" hidden></div>
                                 <div id="cartList" class="list-group mb-2"></div>
                                 <div id="cartLimitWarning" class="text-danger small mb-2" hidden></div>
                                 <form asp-action="AddItems" method="post" id="cartForm"
+                                      data-channel="@order.Channel"
                                       data-pending-count="@pendingCount" data-max-pending="@ManTingEats.Models.Commands.OrderLimits.MaxPendingItems"
                                       data-max-quantity="@ManTingEats.Models.Commands.OrderLimits.MaxQuantity"
                                       data-submit-label="@(Model.IsPhone ? "送出" : "送出並出單")">
@@ -685,6 +701,16 @@
                         if (target === 'Takeout' && tableLabel) {
                             tableLabel.remove();
                         }
+                        // 限內用品項（v47）：頁面不重新載入，卡片停用狀態隨通路切換（外帶停用、內用恢復）
+                        document.querySelectorAll('.menu-item-card[data-dine-in-only-message]').forEach(function (card) {
+                            card.disabled = target === 'Takeout';
+                        });
+                        // 本次點餐清單裡已有的限內用列，標示與提示也隨通路切換（兩個方向都要重繪）
+                        var cartFormElement = document.getElementById('cartForm');
+                        if (cartFormElement) {
+                            cartFormElement.dataset.channel = target;
+                            renderCart();
+                        }
                     } else if (response.status === 409) {
                         showError(await response.text());
                     } else {
@@ -1019,9 +1045,18 @@
             return btn;
         }
 
+        // 限內用品項（v47）：清單列對應的去 emoji 品名；不是限內用品項（或菜單上已無此卡片）回傳 null
+        function dineInOnlyNameOf(line) {
+            var card = document.querySelector('.menu-item-card[data-id="' + line.menuItemId + '"]');
+            return card && card.dataset.dineInOnlyName ? card.dataset.dineInOnlyName : null;
+        }
+
         function renderCart() {
             var list = document.getElementById('cartList');
             list.replaceChildren();
+            // 外帶單時（含內用加進清單後才改外帶）標出限內用列；清單只存在瀏覽器，伺服器擋下會整批清掉，因此先在這裡擋
+            var isTakeout = cartForm.dataset.channel === 'Takeout';
+            var dineInOnlyNames = [];
             // 品名、加料名稱、備註一律以 textContent 寫入，不會被當成 HTML 解析
             cart.forEach(function (line) {
                 var row = document.createElement('div');
@@ -1034,6 +1069,17 @@
                 var name = document.createElement('div');
                 name.className = 'cart-line-name';
                 name.textContent = line.name;
+                var dineInOnlyName = isTakeout ? dineInOnlyNameOf(line) : null;
+                if (dineInOnlyName) {
+                    var dineInOnlyBadge = document.createElement('span');
+                    dineInOnlyBadge.className = 'badge badge-soft-warning ms-1';
+                    dineInOnlyBadge.textContent = '限內用';
+                    name.appendChild(dineInOnlyBadge);
+                    // 同一品項可能以不同客製化多列出現，提示只列一次（同 DineInOnlyRule）
+                    if (dineInOnlyNames.indexOf(dineInOnlyName) === -1) {
+                        dineInOnlyNames.push(dineInOnlyName);
+                    }
+                }
                 var meta = document.createElement('div');
                 meta.className = 'cart-line-meta';
                 function addMeta(text) {
@@ -1142,8 +1188,13 @@
                 + ' 種），請減少品項分批送出；若有待出單品項，請先在 iPad 出單。';
 
             var total = cart.reduce(function (sum, l) { return sum + lineSubtotal(l); }, 0);
+            // 限內用提示（v47）：不自動刪除（店員可能是要改回內用），停用送出並說明原因；伺服器 AddItems 仍會再擋
+            var dineInOnlyWarning = document.getElementById('cartDineInOnlyWarning');
+            dineInOnlyWarning.hidden = dineInOnlyNames.length === 0;
+            dineInOnlyWarning.textContent = '「' + dineInOnlyNames.join('、') + '」限內用，外帶單不能點，請移除或改回內用';
+
             var submit = document.getElementById('cartSubmit');
-            submit.disabled = overLimit;
+            submit.disabled = overLimit || dineInOnlyNames.length > 0;
             // 按鈕顯示總份數（v24），方便對照客人點單上的畫記
             var servings = cart.reduce(function (sum, l) { return sum + l.quantity; }, 0);
             submit.textContent = cartForm.dataset.submitLabel + ' ' + servings + ' 份（$' + total.toFixed(0) + '）';
@@ -1164,6 +1215,13 @@
                 if (!card) {
                     codeEntryMessage.className = 'small mt-1 text-danger';
                     codeEntryMessage.textContent = match ? '找不到編號 ' + match[1] + ' 的品項' : '請輸入編號，例如 12 或 12*2';
+                    codeEntryInput.select();
+                    return;
+                }
+                // 限內用品項（v47）：卡片停用時 click() 不會觸發，這裡明確提示原因（伺服器送出時也會再擋）
+                if (card.disabled && card.dataset.dineInOnlyMessage) {
+                    codeEntryMessage.className = 'small mt-1 text-danger';
+                    codeEntryMessage.textContent = card.dataset.dineInOnlyMessage;
                     codeEntryInput.select();
                     return;
                 }
