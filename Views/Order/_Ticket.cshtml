@@ -5,6 +5,8 @@
     品名、加料、備註去掉 emoji 再印（v39，熱感紙會印成灰點，見 OrderTicket.StripEmoji）；文字經 Razor 編碼，店員輸入的內容不會被當成 HTML 解析。
     金額規則（2026-10-05 使用者決議）：品項印總價（單價 x 數量），同一品項的所有加料合併一行印加料總價，皆不印單價。
     v10 起客製化品項可點多份：加料數量為每份的量，多份時印「加料（每份）」，右側仍印整行加料總價（每份加料金額 x 份數）。
+    v46 改單：改單品項印在加點品項之前，每道印品名、新份數與整行新金額（含加料），下面固定四列份數、辣度、加料、備註，
+    有變的印「原 → 新」並加粗，沒變的照常列出讓廚房對照整道內容（docs/prd/v46.md 第 6 節）。
 *@
 @{
     var order = Model.Order;
@@ -18,6 +20,38 @@
         <tr><td>時間</td><td style="text-align:right;">@Model.PrintedAt.ToString("yyyy/MM/dd HH:mm")</td></tr>
     </table>
     <hr style="border:0;border-top:2px dashed #000;">
+    @foreach (var changed in Model.ChangedItems)
+    {
+        var item = changed.Item;
+        <table style="width:100%;font-size:36px;font-weight:bold;border-collapse:collapse;margin-top:8px;">
+            <tr>
+                <td style="vertical-align:top;line-height:1.2;">@ManTingEats.Services.OrderTicket.StripEmoji(item.MenuItem?.Name)</td>
+                <td style="width:2.2em;text-align:right;vertical-align:top;white-space:nowrap;">x@(item.Quantity)</td>
+                <td style="width:3.4em;text-align:right;vertical-align:top;white-space:nowrap;font-size:30px;padding-top:4px;">$@item.Subtotal.ToString("F0")</td>
+            </tr>
+        </table>
+        @foreach (var diff in changed.Diffs)
+        {
+            var before = ManTingEats.Services.OrderTicket.StripEmoji(diff.Before);
+            var after = ManTingEats.Services.OrderTicket.StripEmoji(diff.After);
+            @* 與加點區一致：新份數多於一份時標「加料（每份）」，避免廚房把每份的量當成整行總量 *@
+            var label = diff.Label == "加料" && item.Quantity > 1 ? "加料（每份）" : diff.Label;
+            @* 只差 emoji 時紙上看起來一樣，印成「X → X」加粗反而讓廚房困惑，改照未變更樣式印 *@
+            if (diff.Changed && before != after)
+            {
+                <div style="font-size:30px;line-height:1.3;padding-left:16px;">@label：<strong>@before → @after</strong></div>
+            }
+            else
+            {
+                <div style="font-size:30px;line-height:1.3;padding-left:16px;">@label：@after</div>
+            }
+        }
+    }
+    @if (Model.ChangedItems.Count > 0 && Model.Items.Count > 0)
+    {
+        @* 改單＋加點：虛線分隔，讓廚房分清哪些是要對照修改、哪些是新做 *@
+        <hr style="border:0;border-top:2px dashed #000;">
+    }
     @foreach (var item in Model.Items)
     {
         @* 數量與金額固定靠右、品名過長在左欄換行，避免數量與金額被擠出紙外 *@

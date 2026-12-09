@@ -7,7 +7,7 @@
     <div class="card-body text-center py-5">
         <h1 class="h3 mb-3">🖨️ 正在開啟 PassPRNT 出單…</h1>
         <p class="text-muted mb-4">
-            訂單 #@Model.Order.DailyNumber（@Model.Title.Replace("　", "")，@Model.Items.Count 項）<br />
+            訂單 #@Model.Order.DailyNumber（@Model.Title.Replace("　", "")，@(Model.ChangedItems.Count + Model.Items.Count) 項）@* 改單品項另放在 ChangedItems，要一起算才是這張實際印出的項數（v46） *@<br />
             Safari 跳出「是否在 PassPRNT 中打開」時請按「打開」。
             @if (Model.IncludeCustomerCopy)
             {

@@ -727,6 +727,9 @@ namespace ManTingEats.Migrations
                     b.Property<int>("OrderId")
                         .HasColumnType("int");
 
+                    b.Property<string>("PrintedSnapshot")
+                        .HasColumnType("text");
+
                     b.Property<int>("Quantity")
                         .HasColumnType("int");
 

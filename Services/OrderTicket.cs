@@ -9,14 +9,28 @@ public static class OrderTicket
     public static List<OrderItem> PendingItems(Order order) =>
         order.Items.Where(i => !i.IsPrinted).ToList();
 
-    /// <summary>訂單從未出過單時印「全單」，否則印只含新品項的「加點單」。</summary>
+    /// <summary>
+    /// 訂單從未出過單時印「全單」，否則印只含新品項的「加點單」。
+    /// 看 SentToKitchen 而非 IsPrinted（v46）：唯一一道已出單品項被修改後會變回待出單，不可因此重印全單與顧客聯。
+    /// </summary>
     public static bool IsFirstBatch(Order order) =>
-        order.Items.All(i => !i.IsPrinted);
+        order.Items.All(i => !i.SentToKitchen);
+
+    /// <summary>
+    /// 出單標題（v46）。第一次出單一律「全單」，因為全單已列出每道的目前內容；
+    /// 之後依這批是否含改單、加點品項決定，讓廚房一看標題就知道要不要對照手上的單。
+    /// </summary>
+    public static string Title(bool isFirstBatch, bool hasChanged, bool hasAdded) =>
+        isFirstBatch ? "全　單"
+        : hasChanged && hasAdded ? "改單＋加點"
+        : hasChanged ? "改　單"
+        : "加　點";
 
     /// <summary>
     /// 將送印當下記錄的品項標記為已出單，回傳實際標記的數量。
     /// 只認送印時帶出去的 ID：列印期間若有人加點，新品項不在名單內，不會被誤標為已出單；
     /// 送印後才被移除的品項則自然找不到而略過。
+    /// 改單印出後廚房手上已是新內容，一併清掉原內容（v46）；沒隨這次送印的改單則保留，下次出單才印得出「原 → 新」。
     /// </summary>
     public static int MarkPrinted(Order order, IEnumerable<int> itemIds)
     {
@@ -25,6 +39,7 @@ public static class OrderTicket
         foreach (var item in order.Items.Where(i => ids.Contains(i.Id) && !i.IsPrinted))
         {
             item.IsPrinted = true;
+            item.PrintedSnapshot = null;
             marked++;
         }
         return marked;

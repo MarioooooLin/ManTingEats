@@ -12,6 +12,25 @@
         _ => "badge-soft-secondary"
     };
     var channelBadgeClass = order.Channel == OrderChannel.DineIn ? "badge-soft-primary" : "badge-soft-info";
+
+    // 改單待出的品項（v46）以小字顯示廚房手上的原內容，店員對照改了什麼；快照解析不了時不顯示，不影響整頁
+    static string? OriginalText(ManTingEats.Models.Entities.OrderItem item)
+    {
+        var original = ManTingEats.Services.OrderItemSnapshot.Parse(item.PrintedSnapshot);
+        if (original is null)
+        {
+            return null;
+        }
+        var parts = new List<string> { $"{original.Quantity} 份" };
+        if (original.SpiceLevel is not null) { parts.Add($"辣度 {original.SpiceLevel}"); }
+        // 原本與現在都沒加料就不寫，免得每道都多一段「不加料」；加料被拿掉時才寫出來對照
+        if (original.AddOns.Count > 0 || item.AddOns.Count > 0)
+        {
+            parts.Add(original.AddOns.Count == 0 ? "不加料" : string.Join("、", original.AddOns.Select(a => $"{a.Name} x{a.Quantity}")));
+        }
+        if (!string.IsNullOrEmpty(original.Note)) { parts.Add(original.Note); }
+        return "原：" + string.Join("・", parts);
+    }
 }
 
 @* 通路、桌號併入標題列（v20）：點餐時省下訂單資訊卡的高度，iPad 橫放時菜單與右側面板才能一次看完 *@
@@ -47,9 +66,11 @@
     {
         "點左邊菜單的品項，會加到右邊的<strong>本次點餐</strong>；一般品項點幾下就加幾份。",
         "可選辣度、加料的品項會跳出設定面板，選好後按<strong>加入清單</strong>。",
+        "右側本次點餐清單點品名可修改辣度、加料、備註。",
         "清單確認好後按<strong>送出並出單</strong>，廚房單會自動印出。用手機點的單不會出單，要到 iPad 按<strong>確認訂單</strong>。",
         "內用出完單會回到點餐頁，等客人吃完再來結帳；外帶出完單會直接跳出結帳視窗。",
         "開錯內用／外帶，或客人改變主意：按單號旁的<strong>改外帶</strong>／<strong>改內用</strong>，按錯再按一次就改回來。已出的單不會重印；本次點餐清單不會被清掉。",
+        "已送出的品項要改份數、辣度、加料或備註：在下方明細按<strong>修改</strong>，改好按<strong>儲存修改</strong>。已出單的會自動印一張<strong>改單</strong>給廚房；改單沒印出來前不能結帳。不要了請按<strong>移除</strong>。",
         "點錯或客人不要的品項，在下方明細按<strong>移除</strong>，金額會自動扣掉；已出單的請先確認廚房做了沒。最後一道已出單的品項不能移除，整張不要就<strong>作廢</strong>。",
         "結帳：按<strong>結帳</strong>，收剛好就按<strong>收剛好，直接結帳</strong>；要找零就輸入收款金額，要打折、抹零就按<strong>給折扣</strong>。"
     })
@@ -95,9 +116,12 @@
     var pendingCount = order.Items.Count(i => !i.IsPrinted);
     @* 畫面顯示以總份數計（v24）：客人點單用畫記寫份數，店員對單數的是幾份；待出單上限仍以 pendingCount（品項列數）判斷 *@
     var pendingServings = order.Items.Where(i => !i.IsPrinted).Sum(i => i.Quantity);
-    var hasPrintedItems = order.Items.Any(i => i.IsPrinted);
+    @* 「出過單」看 SentToKitchen（v46）：唯一一道已出單品項被修改、改單還沒印時，仍不可顯示「取消訂單」 *@
+    var hasPrintedItems = order.Items.Any(i => i.SentToKitchen);
     @* 結帳不補印（v5）：仍有待出單品項時先擋下，提示先出單；後端 Checkout 也會再檢查一次 *@
     var unprintedCount = order.Items.Count(i => !i.IsPrinted);
+    @* 改單待出（v46）：已出單品項被修改、改單還沒印；提示店員未出單的份數包含改單 *@
+    var hasEditedItems = order.Items.Any(i => i.PrintedSnapshot is not null);
     var totalText = order.TotalAmount.ToString("F0");
 
     @* 點餐工作區（v20）：iPad 橫放（≥ 992px）時左邊菜單、右邊固定面板（本次點餐、出單、結帳、已點品項），
@@ -241,7 +265,7 @@
                     <button type="button" class="btn btn-success btn-lg btn-touch w-100" data-bs-toggle="modal" data-bs-target="#checkoutModal" @(order.Items.Count == 0 || unprintedCount > 0 ? "disabled" : "")>結帳（應收 $@order.TotalAmount.ToString("F0")）</button>
                     @if (unprintedCount > 0)
                     {
-                        <div class="text-muted small mt-1">尚有 @pendingServings 份未出單，請先確認訂單或移除這些品項。</div>
+                        <div class="text-muted small mt-1">尚有 @pendingServings 份未出單@(hasEditedItems ? "（含改單）" : "")，請先確認訂單或移除這些品項。</div>
                     }
                 </div>
 
@@ -257,7 +281,7 @@
                         </span>
                         @if (order.Items.Count > 0)
                         {
-                            <a href="#orderItems" class="small">明細／移除</a>
+                            <a href="#orderItems" class="small">明細／修改</a>
                         }
                     </div>
                     @if (order.Items.Count == 0)
@@ -280,10 +304,18 @@
                                         {
                                             <div class="text-muted small">@string.Join("・", details)</div>
                                         }
+                                        @if (OriginalText(item) is { } summaryOriginal)
+                                        {
+                                            <div class="text-muted small">@summaryOriginal</div>
+                                        }
                                     </div>
                                     <div class="text-end text-nowrap">
                                         $@item.Subtotal.ToString("F0")
-                                        @if (!item.IsPrinted)
+                                        @if (item.PrintedSnapshot is not null)
+                                        {
+                                            <div><span class="badge badge-soft-warning">改單待出</span></div>
+                                        }
+                                        else if (!item.IsPrinted)
                                         {
                                             <div><span class="badge badge-soft-warning">待出單</span></div>
                                         }
@@ -301,7 +333,12 @@
         </div>
     </div>
 
-    @if (Model.ActiveMenuItems.Count > 0)
+    @* 修改已送出品項（v46）：由客製化面板的「儲存修改」填入欄位後送出；放成真正的表單才帶得到防偽權杖 *@
+    <form asp-action="EditItem" method="post" id="editItemForm" hidden>
+        <input type="hidden" name="orderId" value="@order.Id" />
+    </form>
+
+    @* 未結帳一律產生面板（v46）：沒有上架品項時仍要能修改已送出的品項 *@
     {
         @* 客製化面板放在工作區外（v20）：右側／左側面板為 sticky，會形成獨立的疊放層，面板若放在裡面會被遮罩蓋住 *@
         <div class="offcanvas offcanvas-bottom customize-panel" tabindex="-1" id="customizeItemPanel">
@@ -355,7 +392,7 @@
                                 }
                                 @if (Model.ActiveAddOns.Count == 0)
                                 {
-                                    <p class="text-muted small mb-0">尚無可選加料。</p>
+                                    <p class="text-muted small mb-0" id="noAddOnsHint">尚無可選加料。</p>
                                 }
                             </div>
                         </div>
@@ -385,8 +422,10 @@
                                 <button type="button" class="btn btn-outline-secondary qty-btn" data-step="1" aria-label="增加份數">+</button>
                                 <span class="qty-unit">份</span>
                             </div>
+                            @* 修改已送出品項時份數最少 1（v46），提醒整道不要改按明細的「移除」 *@
+                            <div class="small text-muted" id="customizeQuantityHint" hidden>不要了請按移除</div>
                         </div>
-                        <button type="submit" class="btn btn-primary btn-lg btn-touch flex-grow-1">加入清單</button>
+                        <button type="submit" class="btn btn-primary btn-lg btn-touch flex-grow-1" id="customizeSubmit">加入清單</button>
                     </div>
                 </form>
             </div>
@@ -511,12 +550,22 @@
                         {
                             <div class="text-muted small">備註：@item.Note</div>
                         }
+                        @if (order.Status == OrderStatus.Open && OriginalText(item) is { } tableOriginal)
+                        {
+                            <div class="text-muted small">@tableOriginal</div>
+                        }
                     </td>
                     <td class="text-end">$@item.UnitPrice.ToString("F0")</td>
                     <td class="text-end">@item.Quantity</td>
                     <td class="text-end">$@item.Subtotal.ToString("F0")</td>
                     <td>
-                        @if (item.IsPrinted)
+                        @if (order.Status == OrderStatus.Open && item.PrintedSnapshot is not null)
+                        {
+                            @* 已出單後被修改、改單還沒印（v46），與從未出單的「待出單」區分，店員知道廚房手上是舊內容；
+                               只限未結帳（Ruling 14）：作廢單可能留有原內容，顯示改單待出會誤導店員出單 *@
+                            <span class="badge badge-soft-warning">改單待出</span>
+                        }
+                        else if (item.SentToKitchen)
                         {
                             <span class="badge badge-soft-secondary">已出單</span>
                         }
@@ -526,10 +575,33 @@
                         }
                     </td>
                     <td class="text-end">
-                        @* 已出單品項也可移除（v43.4），先請店員確認廚房做了沒；最後一道已出單品項按下即提示不能移除，後端也會擋 *@
+                        @* 已出單品項也可移除（v43.4），先請店員確認廚房做了沒；最後一道已出單品項按下即提示不能移除，後端也會擋。
+                           改單待出的品項廚房也收過（v46），比照已出單 *@
                         @if (order.Status == OrderStatus.Open)
                         {
-                            <form asp-action="RemoveItem" method="post" class="d-inline" onsubmit="@(item.IsPrinted && order.Items.Count(i => i.IsPrinted) == 1 ? "alert('最後一道不能移除，整張不要請作廢'); return false;" : item.IsPrinted ? "return confirm('點錯了？確認廚房還沒做再移除');" : "return confirm('確定要移除此品項？');")">
+                            @* 修改（v46）：目前內容以 data-* 帶給客製化面板；baseline 為內容指紋，儲存時後端比對，
+                               別台 iPad 先改過就擋下，不會蓋掉。加料帶下單時的價格快照，並標出目前是否仍啟用（停用的只能減量或拿掉）。
+                               與「移除」留間距避免誤觸 *@
+                            var editAddOns = item.AddOns
+                                .GroupBy(a => a.AddOnId)
+                                .Select(g => new
+                                {
+                                    id = g.Key,
+                                    name = g.First().AddOnName,
+                                    price = g.First().UnitPrice,
+                                    qty = g.Sum(a => a.Quantity),
+                                    active = Model.ActiveAddOns.Any(a => a.Id == g.Key)
+                                });
+                            <button type="button" class="btn btn-sm btn-outline-primary me-3 order-item-edit"
+                                    data-item-id="@item.Id" data-item-menu-id="@item.MenuItemId" data-category-id="@item.MenuItem?.CategoryId"
+                                    data-name="@item.MenuItem?.Name" data-price="@item.UnitPrice.ToString("F0")" data-quantity="@item.Quantity"
+                                    data-spice="@item.SpiceLevel" data-note="@item.Note"
+                                    data-addons="@System.Text.Json.JsonSerializer.Serialize(editAddOns)"
+                                    data-supports-addons="@((item.MenuItem?.SupportsAddOns ?? false).ToString().ToLowerInvariant())"
+                                    data-active="@((item.MenuItem?.IsActive ?? false).ToString().ToLowerInvariant())"
+                                    data-sent-to-kitchen="@item.SentToKitchen.ToString().ToLowerInvariant()"
+                                    data-baseline="@ManTingEats.Services.OrderItemSnapshot.Fingerprint(item)">修改</button>
+                            <form asp-action="RemoveItem" method="post" class="d-inline" onsubmit="@(item.SentToKitchen && order.Items.Count(i => i.SentToKitchen) == 1 ? "alert('最後一道不能移除，整張不要請作廢'); return false;" : item.SentToKitchen ? "return confirm('點錯了？確認廚房還沒做再移除');" : "return confirm('確定要移除此品項？');")">
                                 <input type="hidden" name="orderId" value="@order.Id" />
                                 <input type="hidden" name="orderItemId" value="@item.Id" />
                                 <button type="submit" class="btn btn-sm btn-outline-danger">移除</button>
@@ -543,7 +615,7 @@
     </div>
 </div>
 
-@if (order.Status == OrderStatus.Completed || (order.Status == OrderStatus.Open && order.Items.Any(i => i.IsPrinted)))
+@if (order.Status == OrderStatus.Completed || (order.Status == OrderStatus.Open && order.Items.Any(i => i.SentToKitchen)))
 {
     @* 已成立（出過單）的訂單不論是否結帳，一律稱「作廢」（v15），與未成立訂單的「取消」（直接刪除）區分 *@
     var voidTitle = "作廢訂單";
@@ -853,7 +925,12 @@
 
         function quickNotesFor(menuItemId) {
             var card = document.querySelector('.menu-item-card[data-id="' + menuItemId + '"]');
-            return (card && QUICK_NOTES_BY_CATEGORY[card.dataset.categoryId]) || [];
+            return card ? quickNotesForCategory(card.dataset.categoryId) : [];
+        }
+
+        // 直接以分類 Id 取（v46）：修改已送出品項時品項可能已下架、菜單上沒有卡片可查分類
+        function quickNotesForCategory(categoryId) {
+            return QUICK_NOTES_BY_CATEGORY[categoryId] || [];
         }
         var NOTE_SEPARATOR = '、';
 
@@ -984,6 +1061,16 @@
                 refreshNoteText();
                 meta.appendChild(noteToggle);
                 info.append(name, meta);
+                // 點品名區域打開客製化面板修改（v46）；備註連結維持原本就地展開，−／＋／✕ 不在這個區域內
+                if (line.customized) {
+                    info.style.cursor = 'pointer';
+                    info.addEventListener('click', function (event) {
+                        if (event.target.closest('.cart-line-note-toggle')) {
+                            return;
+                        }
+                        openCartLineEditor(line);
+                    });
+                }
 
                 var noteEditor = document.createElement('div');
                 noteEditor.className = 'cart-line-note-editor';
@@ -1102,32 +1189,13 @@
             btn.addEventListener('click', function () {
                 var isCustomized = this.dataset.supportsAddons === 'true' || this.dataset.supportsSpice === 'true';
                 if (isCustomized) {
-                    document.getElementById('customizeMenuItemId').value = this.dataset.id;
-                    document.getElementById('customizeItemName').textContent = this.dataset.name + '（$' + this.dataset.price + '）';
-                    document.getElementById('spiceSection').style.display = this.dataset.supportsSpice === 'true' ? '' : 'none';
-                    document.getElementById('addOnsSection').style.display = this.dataset.supportsAddons === 'true' ? '' : 'none';
-
-                    var form = document.getElementById('customizeForm');
-                    form.querySelectorAll('.addon-checkbox').forEach(function (cb) {
-                        cb.checked = false;
-                        cb.closest('.addon-row').classList.remove('addon-row-selected');
-                        cb.closest('.addon-row').querySelector('.addon-qty-stepper').style.display = 'none';
-                        cb.closest('.addon-row').querySelector('.addon-qty-input').value = 1;
+                    customizeEdit = null;
+                    openCustomizePanel({
+                        menuItemId: this.dataset.id, title: this.dataset.name + '（$' + this.dataset.price + '）',
+                        price: parseFloat(this.dataset.price), categoryId: this.dataset.categoryId,
+                        showSpice: this.dataset.supportsSpice === 'true', showAddOns: this.dataset.supportsAddons === 'true',
+                        spiceLevel: null, addOns: [], note: '', quantity: 1, submitLabel: '加入清單'
                     });
-                    setAddOnsExpanded(false);   // 每次開新品項都從收合開始（v32）
-                    var firstSpice = form.querySelector('input[name="SpiceLevel"][value="@ManTingEats.Models.Commands.OrderLimits.DefaultSpiceLevel"]');
-                    if (firstSpice) { firstSpice.checked = true; }
-                    document.getElementById('customizeQuantity').value = 1;
-                    form.elements['Note'].value = '';
-                    rebuildCustomizeQuickNotes(this.dataset.id);
-
-                    updateCustomizeSubtotal(parseFloat(this.dataset.price));
-                    // iPad 橫放時從右側滑出、蓋在右側面板上，左邊菜單仍看得到；手機維持由底部彈出（v20）
-                    var panel = document.getElementById('customizeItemPanel');
-                    var wide = window.matchMedia('(min-width: 992px)').matches;
-                    panel.classList.toggle('offcanvas-end', wide);
-                    panel.classList.toggle('offcanvas-bottom', !wide);
-                    bootstrap.Offcanvas.getOrCreateInstance(panel).show();
                 } else {
                     // 一般品項：點一下 = 清單中該品項 +1，不跳面板；卡片閃一下讓連點時確定有點到
                     this.classList.remove('tap-flash');
@@ -1149,13 +1217,15 @@
         });
 
         // 客製化面板內的份數與加料數量 −／+（卡片與清單的 −／+ 另有處理）
+        // 具名函式（v46）：修改時臨時插入的停用加料列也要綁同樣的處理
+        function onCustomizeQtyClick() {
+            var input = this.parentElement.querySelector('input[type="number"]');
+            var next = parseInt(input.value || '1', 10) + parseInt(this.dataset.step, 10);
+            input.value = Math.min(parseInt(input.max, 10) || 99, Math.max(1, next));
+            updateCustomizeSubtotalFromForm();
+        }
         document.querySelectorAll('#customizeItemPanel .qty-btn').forEach(function (btn) {
-            btn.addEventListener('click', function () {
-                var input = this.parentElement.querySelector('input[type="number"]');
-                var next = parseInt(input.value || '1', 10) + parseInt(this.dataset.step, 10);
-                input.value = Math.min(parseInt(input.max, 10) || 99, Math.max(1, next));
-                updateCustomizeSubtotalFromForm();
-            });
+            btn.addEventListener('click', onCustomizeQtyClick);
         });
 
         // 加料收合（v32）：點標題列展開／收起；摘要列出已選加料與每份數量
@@ -1182,25 +1252,30 @@
             setAddOnsExpanded(this.getAttribute('aria-expanded') !== 'true');
         });
 
+        function onAddOnCheckboxChange() {
+            this.closest('.addon-row').classList.toggle('addon-row-selected', this.checked);
+            this.closest('.addon-row').querySelector('.addon-qty-stepper').style.display = this.checked ? '' : 'none';
+            updateCustomizeSubtotalFromForm();
+        }
         document.querySelectorAll('.addon-checkbox').forEach(function (cb) {
-            cb.addEventListener('change', function () {
-                this.closest('.addon-row').classList.toggle('addon-row-selected', this.checked);
-                this.closest('.addon-row').querySelector('.addon-qty-stepper').style.display = this.checked ? '' : 'none';
-                updateCustomizeSubtotalFromForm();
-            });
+            cb.addEventListener('change', onAddOnCheckboxChange);
         });
 
         // iPad 上手指容易按在加料列的空白處，因此整列都可切換勾選；
         // 點到 checkbox／文字（label）時瀏覽器本身就會切換，點到數量 +/− 則不應改變勾選，兩者皆略過
+        function onAddOnRowClick(event) {
+            if (event.target.closest('.addon-qty-stepper, .addon-checkbox, label')) {
+                return;
+            }
+            var cb = this.querySelector('.addon-checkbox');
+            if (cb.disabled) {
+                return;   // 下架或不開放加料時新加料停用（v46），整列點擊也不可勾選
+            }
+            cb.checked = !cb.checked;
+            cb.dispatchEvent(new Event('change'));
+        }
         document.querySelectorAll('.addon-row').forEach(function (row) {
-            row.addEventListener('click', function (event) {
-                if (event.target.closest('.addon-qty-stepper, .addon-checkbox, label')) {
-                    return;
-                }
-                var cb = row.querySelector('.addon-checkbox');
-                cb.checked = !cb.checked;
-                cb.dispatchEvent(new Event('change'));
-            });
+            row.addEventListener('click', onAddOnRowClick);
         });
 
         document.querySelectorAll('.addon-qty-input').forEach(function (input) {
@@ -1232,18 +1307,243 @@
         }
 
         // 客製化面板「加入清單」：設定（辣度、加料、備註）完全相同的合併份數，否則另起一列
-        // 客製化表單僅在訂單未結帳且有上架品項時才會輸出，需先判斷避免 null 錯誤中斷後續腳本
+        // 客製化表單僅在訂單未結帳時才會輸出（v46 起不再要求有上架品項），需先判斷避免 null 錯誤中斷後續腳本
         var customizeForm = document.getElementById('customizeForm');
         var customizeQuickNotes = null;
 
         // 客製化面板的快選按鈕依品項分類而不同（v21），每次打開面板時重建
-        function rebuildCustomizeQuickNotes(menuItemId) {
+        function rebuildCustomizeQuickNotes(categoryId) {
             if (customizeQuickNotes) { customizeQuickNotes.dispose(); }
-            customizeQuickNotes = createQuickNoteButtons(customizeForm.elements['Note'], function () { }, quickNotesFor(menuItemId));
+            customizeQuickNotes = createQuickNoteButtons(customizeForm.elements['Note'], function () { }, quickNotesForCategory(categoryId));
             document.getElementById('customizeQuickNotes').replaceChildren(customizeQuickNotes.element);
         }
+
+        // 面板目前的用途（v46）：null 為從菜單加入清單；{ cartLine } 為修改本次點餐的一列；{ item } 為修改已送出的品項
+        var customizeEdit = null;
+        var MAX_QUANTITY = @ManTingEats.Models.Commands.OrderLimits.MaxQuantity;
+
+        // 還原上次修改時對加料列做的臨時調整：移除停用加料列、改回目前價格、解除鎖定與數量上限
+        function restoreAddOnRows() {
+            document.querySelectorAll('#addOnsList .addon-row-temp').forEach(function (row) { row.remove(); });
+            var noAddOnsHint = document.getElementById('noAddOnsHint');
+            if (noAddOnsHint) { noAddOnsHint.hidden = false; }
+            document.querySelectorAll('#addOnsList .addon-checkbox').forEach(function (cb) {
+                if (cb.dataset.currentPrice !== undefined) {
+                    cb.dataset.addonPrice = cb.dataset.currentPrice;
+                    cb.closest('.addon-row').querySelector('label .text-muted').textContent = '+$' + cb.dataset.currentPrice;
+                    delete cb.dataset.currentPrice;
+                }
+                cb.disabled = false;
+                cb.closest('.addon-row').querySelector('.addon-qty-input').max = MAX_QUANTITY;
+            });
+        }
+
+        // 已停用的加料不在面板清單裡：修改時臨時插入一列（關閉面板時移除），只能減量或拿掉
+        function appendDisabledAddOnRow(addOn) {
+            var row = document.createElement('div');
+            row.className = 'd-flex align-items-center justify-content-between addon-row addon-row-temp';
+            var check = document.createElement('div');
+            check.className = 'form-check mb-0';
+            var cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.className = 'form-check-input addon-checkbox';
+            cb.id = 'addon-temp-' + addOn.id;
+            cb.dataset.addonId = addOn.id;
+            cb.dataset.addonName = addOn.name;
+            cb.dataset.addonPrice = addOn.price;
+            var label = document.createElement('label');
+            label.className = 'form-check-label stretched-label';
+            label.htmlFor = cb.id;
+            label.textContent = addOn.name + '（已停用） ';
+            var price = document.createElement('span');
+            price.className = 'text-muted';
+            price.textContent = '+$' + addOn.price;
+            label.appendChild(price);
+            check.append(cb, label);
+
+            var stepper = document.createElement('div');
+            stepper.className = 'qty-stepper addon-qty-stepper';
+            var input = document.createElement('input');
+            input.type = 'number';
+            input.className = 'form-control form-control-sm addon-qty-input';
+            input.min = 1;
+            input.max = addOn.qty;
+            input.step = 1;
+            input.style.width = '3.5rem';
+            input.addEventListener('input', updateCustomizeSubtotalFromForm);
+            [-1, 1].forEach(function (step) {
+                var btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'btn btn-sm btn-outline-secondary qty-btn';
+                btn.dataset.step = step;
+                btn.textContent = step < 0 ? '−' : '+';
+                btn.addEventListener('click', onCustomizeQtyClick);
+                stepper.appendChild(btn);
+                if (step < 0) { stepper.appendChild(input); }
+            });
+            row.append(check, stepper);
+            cb.addEventListener('change', onAddOnCheckboxChange);
+            row.addEventListener('click', onAddOnRowClick);
+            document.getElementById('addOnsList').prepend(row);
+            // 沒有啟用中的加料時，清單裡已有這列就不再顯示「尚無可選加料」
+            var noAddOnsHint = document.getElementById('noAddOnsHint');
+            if (noAddOnsHint) { noAddOnsHint.hidden = true; }
+            return cb;
+        }
+
+        // 打開客製化面板（v46 起加入清單與兩種修改共用）。o.addOns 每筆 { id, name, price, qty, active }；
+        // o.lockIncrease 為 true 時（品項下架或不開放加料）不可新加加料、原有加料不可加量；停用加料一律不可加量
+        function openCustomizePanel(o) {
+            restoreAddOnRows();
+            document.getElementById('customizeMenuItemId').value = o.menuItemId;
+            document.getElementById('customizeItemName').textContent = o.title;
+            document.getElementById('spiceSection').style.display = o.showSpice ? '' : 'none';
+            document.getElementById('addOnsSection').style.display = o.showAddOns ? '' : 'none';
+
+            var form = customizeForm;
+            form.querySelectorAll('.addon-checkbox').forEach(function (cb) {
+                cb.checked = false;
+                cb.closest('.addon-row').classList.remove('addon-row-selected');
+                cb.closest('.addon-row').querySelector('.addon-qty-stepper').style.display = 'none';
+                cb.closest('.addon-row').querySelector('.addon-qty-input').value = 1;
+            });
+            setAddOnsExpanded(false);   // 每次開新品項都從收合開始（v32）
+            var spice = form.querySelector('input[name="SpiceLevel"][value="' + (o.spiceLevel || @ManTingEats.Models.Commands.OrderLimits.DefaultSpiceLevel) + '"]');
+            if (spice) { spice.checked = true; }
+
+            o.addOns.forEach(function (a) {
+                var cb = a.active === false ? null : form.querySelector('#addOnsList .addon-checkbox[data-addon-id="' + a.id + '"]');
+                if (!cb) {
+                    cb = appendDisabledAddOnRow(a);
+                } else {
+                    if (o.snapshotPrices && String(a.price) !== cb.dataset.addonPrice) {
+                        // 已送出品項的原有加料維持下單時的價格（後端也是），小計才會與儲存後一致
+                        cb.dataset.currentPrice = cb.dataset.addonPrice;
+                        cb.dataset.addonPrice = a.price;
+                        cb.closest('.addon-row').querySelector('label .text-muted').textContent = '+$' + a.price;
+                    }
+                    if (o.lockIncrease) {
+                        cb.closest('.addon-row').querySelector('.addon-qty-input').max = a.qty;
+                    }
+                }
+                cb.checked = true;
+                cb.closest('.addon-row').classList.add('addon-row-selected');
+                cb.closest('.addon-row').querySelector('.addon-qty-stepper').style.display = '';
+                cb.closest('.addon-row').querySelector('.addon-qty-input').value = a.qty;
+            });
+            if (o.lockIncrease) {
+                form.querySelectorAll('#addOnsList .addon-checkbox:not(:checked)').forEach(function (cb) { cb.disabled = true; });
+            }
+
+            var quantityInput = document.getElementById('customizeQuantity');
+            quantityInput.value = o.quantity;
+            quantityInput.max = o.maxQuantity || MAX_QUANTITY;
+            document.getElementById('customizeQuantityHint').hidden = !o.showRemoveHint;
+            form.elements['Note'].value = o.note;
+            rebuildCustomizeQuickNotes(o.categoryId);
+            var submit = document.getElementById('customizeSubmit');
+            submit.textContent = o.submitLabel;
+            submit.disabled = false;
+
+            updateCustomizeSubtotal(o.price);
+            // iPad 橫放時從右側滑出、蓋在右側面板上，左邊菜單仍看得到；手機維持由底部彈出（v20）
+            var panel = document.getElementById('customizeItemPanel');
+            var wide = window.matchMedia('(min-width: 992px)').matches;
+            panel.classList.toggle('offcanvas-end', wide);
+            panel.classList.toggle('offcanvas-bottom', !wide);
+            bootstrap.Offcanvas.getOrCreateInstance(panel).show();
+        }
+
+        // 修改本次點餐的一列（v46）：只改瀏覽器裡的清單，不送伺服器
+        function openCartLineEditor(line) {
+            var card = document.querySelector('.menu-item-card[data-id="' + line.menuItemId + '"]');
+            if (!card) {
+                return;
+            }
+            customizeEdit = { cartLine: line };
+            openCustomizePanel({
+                menuItemId: line.menuItemId, title: '修改：' + line.name + '（$' + card.dataset.price + '）',
+                price: line.price, categoryId: card.dataset.categoryId,
+                showSpice: card.dataset.supportsSpice === 'true', showAddOns: card.dataset.supportsAddons === 'true',
+                spiceLevel: line.spiceLevel, addOns: line.addOns, note: line.note, quantity: line.quantity, submitLabel: '儲存修改'
+            });
+        }
+
+        // 修改已送出的品項（v46）：辣度只在原本可調時顯示；下架品項份數只能減少
+        document.querySelectorAll('.order-item-edit').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                if (!customizeForm) {
+                    return;
+                }
+                var d = this.dataset;
+                var addOns = JSON.parse(d.addons || '[]');
+                var active = d.active === 'true';
+                var quantity = parseInt(d.quantity, 10);
+                // 辣度為 null 時 data-spice 可能輸出空字串或省略，兩者在這裡都視為不可調辣度
+                var spiceLevel = d.spice ? parseInt(d.spice, 10) : null;
+                customizeEdit = { item: { id: d.itemId, baseline: d.baseline, sentToKitchen: d.sentToKitchen === 'true', hasSpice: spiceLevel !== null } };
+                openCustomizePanel({
+                    menuItemId: d.itemMenuId, title: '修改：' + d.name + '（$' + d.price + '）',
+                    price: parseFloat(d.price), categoryId: d.categoryId,
+                    showSpice: spiceLevel !== null, showAddOns: d.supportsAddons === 'true' || addOns.length > 0,
+                    spiceLevel: spiceLevel,
+                    addOns: addOns, snapshotPrices: true, lockIncrease: !active || d.supportsAddons !== 'true',
+                    note: d.note || '', quantity: quantity, maxQuantity: active ? MAX_QUANTITY : quantity,
+                    showRemoveHint: true, submitLabel: '儲存修改'
+                });
+            });
+        });
+
+        // 關閉面板時拿掉停用加料的臨時列並還原價格，下次從菜單加入時不會帶到
+        var customizePanelEl = document.getElementById('customizeItemPanel');
+        if (customizePanelEl) customizePanelEl.addEventListener('hidden.bs.offcanvas', function () {
+            restoreAddOnRows();
+            customizeEdit = null;
+        });
+
+        // 送出修改：組成 EditItem 表單欄位；已出單的先確認會印改單。頁面會重新載入，清單有內容時先提醒
+        function submitItemEdit(edit) {
+            var form = customizeForm;
+            var spiceInput = form.querySelector('input[name="SpiceLevel"]:checked');
+            if (edit.sentToKitchen && !confirm('這道已出單，儲存後會印改單給廚房。確定修改？')) {
+                return;
+            }
+            if (cart.length > 0 && !confirmLeave()) {
+                return;
+            }
+            var editForm = document.getElementById('editItemForm');
+            editForm.querySelectorAll('input[data-generated-item]').forEach(function (el) { el.remove(); });
+            function addField(name, value) {
+                var hidden = document.createElement('input');
+                hidden.type = 'hidden';
+                hidden.name = name;
+                hidden.value = value;
+                hidden.setAttribute('data-generated-item', 'true');
+                editForm.appendChild(hidden);
+            }
+            addField('orderItemId', edit.id);
+            addField('baseline', edit.baseline);
+            addField('Quantity', document.getElementById('customizeQuantity').value || '1');
+            addField('Note', form.elements['Note'].value.trim());
+            if (edit.hasSpice && spiceInput) {
+                addField('SpiceLevel', spiceInput.value);
+            }
+            form.querySelectorAll('#addOnsList .addon-checkbox:checked').forEach(function (cb, j) {
+                addField('AddOns[' + j + '].AddOnId', cb.dataset.addonId);
+                addField('AddOns[' + j + '].Quantity', cb.closest('.addon-row').querySelector('.addon-qty-input').value || '1');
+            });
+            var submit = document.getElementById('customizeSubmit');
+            submit.disabled = true;   // 防連點：form.submit() 不會觸發下方的通用防重複送出
+            submit.textContent = '處理中...';
+            editForm.submit();
+        }
+
         if (customizeForm) customizeForm.addEventListener('submit', function (event) {
             event.preventDefault();
+            if (customizeEdit && customizeEdit.item) {
+                submitItemEdit(customizeEdit.item);
+                return;
+            }
             var form = event.target;
             var card = document.querySelector('.menu-item-card[data-id="' + document.getElementById('customizeMenuItemId').value + '"]');
             var spiceInput = form.querySelector('input[name="SpiceLevel"]:checked');
@@ -1265,6 +1565,23 @@
                 addOns: addOns
             };
             var settings = function (l) { return JSON.stringify([l.menuItemId, l.note, l.spiceLevel, l.addOns.map(function (a) { return [a.id, a.qty]; })]); };
+            var editing = customizeEdit && customizeEdit.cartLine;
+            if (editing) {
+                // 修改清單中的一列（v46）：改完若與另一列設定完全相同，比照加入清單合併份數
+                editing.quantity = line.quantity;
+                editing.note = line.note;
+                editing.spiceLevel = line.spiceLevel;
+                editing.addOns = line.addOns;
+                var twin = cart.find(function (l) { return l !== editing && l.customized && settings(l) === settings(editing); });
+                if (twin) {
+                    cart.splice(cart.indexOf(editing), 1);
+                    changeQuantity(twin, editing.quantity);
+                } else {
+                    renderCart();
+                }
+                bootstrap.Offcanvas.getOrCreateInstance(document.getElementById('customizeItemPanel')).hide();
+                return;
+            }
             var same = cart.find(function (l) { return l.customized && settings(l) === settings(line); });
             if (same) {
                 changeQuantity(same, line.quantity);

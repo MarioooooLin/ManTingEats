@@ -163,6 +163,8 @@ public sealed class AppDbContext : DbContext
         {
             entity.Property(e => e.UnitPrice).HasPrecision(10, 2);
             entity.Property(e => e.Note).HasMaxLength(100);
+            // 原內容 JSON 長度隨加料數變動，用 text 不設長度，避免加料多時被截斷（v46）
+            entity.Property(e => e.PrintedSnapshot).HasColumnType("text");
 
             entity.HasOne(e => e.Order)
                 .WithMany(o => o.Items)

@@ -1,3 +1,4 @@
+using ManTingEats.Controllers;
 using ManTingEats.Models;
 using ManTingEats.Models.Commands;
 using ManTingEats.Models.Entities;
@@ -673,6 +674,41 @@ public sealed class OrderControllerTests : IDisposable
         Assert.Single(_host.LoadOrder(orderId).Items);
     }
 
+    /// <summary>唯一一道已出單品項被修改、改單還沒印（v46）：IsPrinted 變回 false，但廚房已收過。</summary>
+    private int SeedOrderWithOnlyEditedPrintedItem()
+    {
+        var item = Item(quantity: 2);
+        item.PrintedSnapshot = OrderItemSnapshot.Serialize(new ItemContent(1, null, null, []));
+        return _host.SeedOrder(OrderStatus.Open, item);
+    }
+
+    [Fact]
+    public async Task CancelPendingItems_OnlyEditedPrintedItem_Blocked()
+    {
+        var orderId = SeedOrderWithOnlyEditedPrintedItem();
+        var controller = _host.CreateController();
+
+        await controller.CancelPendingItems(orderId);
+
+        using var db = _host.CreateDbContext();
+        Assert.True(db.Orders.Any(o => o.Id == orderId));
+        Assert.Single(_host.LoadOrder(orderId).Items);
+        Assert.NotNull(controller.TempData["Error"]);
+    }
+
+    [Fact]
+    public async Task RemoveItem_LastSentToKitchenItemEdited_Blocked()
+    {
+        var orderId = SeedOrderWithOnlyEditedPrintedItem();
+        var itemId = _host.LoadOrder(orderId).Items.Single().Id;
+        var controller = _host.CreateController();
+
+        await controller.RemoveItem(orderId, itemId);
+
+        Assert.Single(_host.LoadOrder(orderId).Items);
+        Assert.Equal("最後一道不能移除，整張不要請作廢", controller.TempData["Error"]);
+    }
+
     [Fact]
     public async Task CancelPendingItems_NothingEverPrinted_DeletesOrder()
     {
@@ -936,6 +972,84 @@ public sealed class OrderControllerTests : IDisposable
         Assert.Equal("Details", redirect.ActionName);
     }
 
+    // ── 改單出單（v46） ─────────────────────────────────────────
+
+    /// <summary>已出單後被改成 quantity 份的品項（廚房手上是 printedQuantity 份），等待印改單。</summary>
+    private static OrderItem EditedPrintedItem(int quantity, int printedQuantity)
+    {
+        var item = Item(quantity: quantity);
+        item.PrintedSnapshot = OrderItemSnapshot.Serialize(new ItemContent(printedQuantity, null, null, []));
+        return item;
+    }
+
+    [Fact]
+    public async Task ConfirmPrint_ChangedAndNewItems_TitleAndSections()
+    {
+        var orderId = _host.SeedOrder(OrderStatus.Open,
+            Item(isPrinted: true), EditedPrintedItem(quantity: 1, printedQuantity: 2), Item(quantity: 3));
+        var items = _host.LoadOrder(orderId).Items.OrderBy(i => i.Id).ToList();
+        var (editedId, addedId) = (items[1].Id, items[2].Id);
+
+        var view = Assert.IsType<ViewResult>(await _host.CreateController().ConfirmPrint(orderId));
+
+        var model = Assert.IsType<PrintTicketViewModel>(view.Model);
+        Assert.Equal("改單＋加點", model.Title);
+        Assert.Equal("訂單目前總金額", model.TotalLabel);
+        var changed = Assert.Single(model.ChangedItems);
+        Assert.Equal(editedId, changed.Item.Id);
+        var quantityRow = changed.Diffs.Single(d => d.Label == "份數");
+        Assert.True(quantityRow.Changed);
+        Assert.Equal(("2", "1"), (quantityRow.Before, quantityRow.After));
+        Assert.Equal(addedId, Assert.Single(model.Items).Id);
+        // 印完要標記的仍是全部待出單品項：改單與加點一起印出
+        Assert.Contains($"items={editedId},{addedId}", model.ResultPath);
+        Assert.False(model.IncludeCustomerCopy);
+    }
+
+    [Fact]
+    public async Task ConfirmPrint_ChangedOnly_TitleIsChangeTicket()
+    {
+        var orderId = _host.SeedOrder(OrderStatus.Open, EditedPrintedItem(quantity: 1, printedQuantity: 2));
+
+        var view = Assert.IsType<ViewResult>(await _host.CreateController().ConfirmPrint(orderId));
+
+        var model = Assert.IsType<PrintTicketViewModel>(view.Model);
+        // 唯一一道已出單品項被修改：不可印成全單與顧客聯
+        Assert.Equal("改　單", model.Title);
+        Assert.Single(model.ChangedItems);
+        Assert.Empty(model.Items);
+        Assert.False(model.IncludeCustomerCopy);
+    }
+
+    [Fact]
+    public async Task MarkPrinted_AfterChangeTicket_ClearsSnapshot()
+    {
+        var orderId = _host.SeedOrder(OrderStatus.Open, Item(isPrinted: true), EditedPrintedItem(quantity: 1, printedQuantity: 2));
+        var model = Assert.IsType<PrintTicketViewModel>(Assert.IsType<ViewResult>(await _host.CreateController().ConfirmPrint(orderId)).Model);
+        var items = model.ResultPath.Split("items=")[1];
+        Assert.IsType<ViewResult>(_host.CreateController().PrintResult(orderId, items, "0", null));
+
+        await _host.CreateController().MarkPrinted(orderId, items);
+
+        Assert.All(_host.LoadOrder(orderId).Items, i =>
+        {
+            Assert.True(i.IsPrinted);
+            Assert.Null(i.PrintedSnapshot);
+        });
+    }
+
+    [Fact]
+    public async Task MarkPrinted_TakeoutAfterChangeTicket_AutoCheckout()
+    {
+        var orderId = _host.SeedOrder(OrderStatus.Open, Item(isPrinted: true), EditedPrintedItem(quantity: 1, printedQuantity: 2));   // SeedOrder 為外帶
+        var model = Assert.IsType<PrintTicketViewModel>(Assert.IsType<ViewResult>(await _host.CreateController().ConfirmPrint(orderId)).Model);
+        var controller = _host.CreateController();
+
+        await controller.MarkPrinted(orderId, model.ResultPath.Split("items=")[1]);
+
+        Assert.Equal(true, controller.TempData["AutoCheckout"]);
+    }
+
     [Fact]
     public async Task Reprint_VoidedOrder_Rejected()
     {
@@ -957,6 +1071,447 @@ public sealed class OrderControllerTests : IDisposable
         Assert.Equal("補　印", model.Title);
         Assert.DoesNotContain("items=", model.ResultPath);
         Assert.False(model.IncludeCustomerCopy);
+    }
+
+    // ── 修改已送出品項（v46） ───────────────────────────────────
+
+    private static EditOrderItemCommand EditCommand(int quantity, int? spice = null, string? note = null, params (int Id, int Qty)[] addOns) =>
+        new(quantity, note, spice, addOns.Select(a => new AddOnSelectionCommand(a.Id, a.Qty)).ToList());
+
+    /// <summary>客製化品項附一筆加料；加料價格為下單當下的快照，可與目前價格不同。</summary>
+    private static OrderItem ItemWithAddOn(int quantity, bool isPrinted, int addOnId, string addOnName, decimal addOnPrice, int addOnQuantity, decimal unitPrice = 120m)
+    {
+        var item = Item(quantity, isPrinted, CustomItemId, unitPrice);
+        item.SpiceLevel = 2;
+        item.AddOns.Add(new OrderItemAddOn { AddOnId = addOnId, AddOnName = addOnName, UnitPrice = addOnPrice, Quantity = addOnQuantity });
+        return item;
+    }
+
+    /// <summary>建立訂單並回傳第一道品項的編號（SeedOrder 依傳入順序新增，第一道編號最小）。</summary>
+    private (int OrderId, int ItemId) SeedForEdit(OrderStatus status, params OrderItem[] items)
+    {
+        var orderId = _host.SeedOrder(status, items);
+        return (orderId, _host.LoadOrder(orderId).Items.Min(i => i.Id));
+    }
+
+    private OrderItem LoadItem(int orderId, int itemId) => _host.LoadOrder(orderId).Items.Single(i => i.Id == itemId);
+
+    /// <summary>模擬修改畫面：開啟時帶出品項目前的指紋，按「儲存修改」時一起送出。</summary>
+    private async Task<OrderController> EditAsync(int orderId, int itemId, EditOrderItemCommand command, string? userAgent = null)
+    {
+        var baseline = OrderItemSnapshot.Fingerprint(LoadItem(orderId, itemId));
+        var controller = _host.CreateController();
+        if (userAgent is not null)
+        {
+            controller.Request.Headers.UserAgent = userAgent;
+        }
+        var result = await controller.EditItem(orderId, itemId, baseline, command);
+        var redirect = Assert.IsType<RedirectToActionResult>(result);
+        Assert.Equal("Details", redirect.ActionName);
+        return controller;
+    }
+
+    [Fact]
+    public async Task EditItem_PendingItem_UpdatesInPlaceWithoutSnapshot()
+    {
+        var (orderId, itemId) = SeedForEdit(OrderStatus.Open, Item());
+
+        var controller = await EditAsync(orderId, itemId, EditCommand(2, note: " 去冰 "));
+
+        var item = LoadItem(orderId, itemId);
+        Assert.Equal((2, "去冰", false), (item.Quantity, item.Note, item.IsPrinted));
+        Assert.Null(item.PrintedSnapshot);
+        Assert.Null(controller.TempData["Error"]);
+        Assert.Equal(200m, _host.LoadOrder(orderId).TotalAmount);
+    }
+
+    [Fact]
+    public async Task EditItem_PrintedItem_SetsPendingAndCapturesSnapshot()
+    {
+        var printed = Item(quantity: 2, isPrinted: true);
+        printed.Note = "不要蔥";
+        var (orderId, itemId) = SeedForEdit(OrderStatus.Open, printed);
+
+        await EditAsync(orderId, itemId, EditCommand(1));
+
+        var item = LoadItem(orderId, itemId);
+        Assert.False(item.IsPrinted);
+        Assert.True(item.SentToKitchen);
+        var snapshot = OrderItemSnapshot.Parse(item.PrintedSnapshot);
+        Assert.NotNull(snapshot);
+        Assert.True(OrderItemSnapshot.SameContent(new ItemContent(2, null, "不要蔥", []), snapshot));
+        Assert.Equal((1, (string?)null), (item.Quantity, item.Note));
+    }
+
+    [Fact]
+    public async Task EditItem_PrintedItemEditedTwice_KeepsFirstSnapshot()
+    {
+        // 改單還沒印又改一次：廚房手上的仍是第一次修改前的版本，改單的「原」要以它為準
+        var (orderId, itemId) = SeedForEdit(OrderStatus.Open, Item(isPrinted: true));
+
+        await EditAsync(orderId, itemId, EditCommand(2));
+        await EditAsync(orderId, itemId, EditCommand(3));
+
+        var item = LoadItem(orderId, itemId);
+        Assert.Equal(3, item.Quantity);
+        Assert.False(item.IsPrinted);
+        Assert.Equal(1, OrderItemSnapshot.Parse(item.PrintedSnapshot)!.Quantity);
+    }
+
+    [Fact]
+    public async Task EditItem_RevertToSnapshot_ClearsSnapshotAndMarksPrinted()
+    {
+        var (orderId, itemId) = SeedForEdit(OrderStatus.Open, Item(isPrinted: true));
+        await EditAsync(orderId, itemId, EditCommand(2));
+
+        var controller = await EditAsync(orderId, itemId, EditCommand(1));
+
+        var item = LoadItem(orderId, itemId);
+        Assert.True(item.IsPrinted);
+        Assert.Null(item.PrintedSnapshot);
+        Assert.Null(controller.TempData["AutoPrint"]);   // 已回到廚房手上的內容，不必出改單
+        Assert.Equal("已改回原內容，不用出改單。金額 $200 → $100（少 $100）", controller.TempData["Success"]);
+        Assert.Equal(100m, _host.LoadOrder(orderId).TotalAmount);
+    }
+
+    [Fact]
+    public async Task EditItem_RevertToSnapshot_TotalUnchanged_KeepsShortMessage()
+    {
+        // 只改備註不影響金額，改回時總額不變，維持原句
+        var (orderId, itemId) = SeedForEdit(OrderStatus.Open, Item(isPrinted: true));
+        await EditAsync(orderId, itemId, EditCommand(1, note: "去冰"));
+
+        var controller = await EditAsync(orderId, itemId, EditCommand(1));
+
+        Assert.Null(LoadItem(orderId, itemId).PrintedSnapshot);
+        Assert.Equal("已改回原內容，不用出改單。", controller.TempData["Success"]);
+    }
+
+    [Fact]
+    public async Task EditItem_NoChange_NotSaved()
+    {
+        var (orderId, itemId) = SeedForEdit(OrderStatus.Open, Item(isPrinted: true));
+
+        var controller = await EditAsync(orderId, itemId, EditCommand(1));
+
+        Assert.Equal("沒有變更", controller.TempData["Error"]);
+        Assert.Null(controller.TempData["Success"]);
+        Assert.Null(controller.TempData["AutoPrint"]);
+        var order = _host.LoadOrder(orderId);
+        Assert.Equal(0, order.Version);
+        Assert.True(order.Items.Single().IsPrinted);
+    }
+
+    [Fact]
+    public async Task EditItem_RecalculatesTotal_WithAddOnsPerServing()
+    {
+        var (orderId, itemId) = SeedForEdit(OrderStatus.Open,
+            ItemWithAddOn(quantity: 2, isPrinted: true, EggAddOnId, "加蛋", addOnPrice: 20m, addOnQuantity: 1, unitPrice: 100m));
+
+        var controller = await EditAsync(orderId, itemId, EditCommand(3, spice: 2, addOns: (EggAddOnId, 1)));
+
+        Assert.Equal(360m, _host.LoadOrder(orderId).TotalAmount);
+        Assert.Equal("已修改。金額 $240 → $360（多 $120）", controller.TempData["Success"]);
+    }
+
+    [Fact]
+    public async Task EditItem_MultipleItems_MessageShowsOrderTotal()
+    {
+        // 金額顯示訂單總額（Ruling 4）：收錢看的是總額，不是這道的小計
+        var (orderId, itemId) = SeedForEdit(OrderStatus.Open,
+            ItemWithAddOn(quantity: 2, isPrinted: true, EggAddOnId, "加蛋", addOnPrice: 20m, addOnQuantity: 1, unitPrice: 100m),
+            Item(isPrinted: true));
+
+        var controller = await EditAsync(orderId, itemId, EditCommand(3, spice: 2, addOns: (EggAddOnId, 1)));
+
+        Assert.Equal(460m, _host.LoadOrder(orderId).TotalAmount);
+        Assert.Equal("已修改。金額 $340 → $460（多 $120）", controller.TempData["Success"]);
+    }
+
+    [Fact]
+    public async Task EditItem_ItemWithoutAddOnSupport_CannotAddAddOn()
+    {
+        var (orderId, itemId) = SeedForEdit(OrderStatus.Open, Item());
+
+        var controller = await EditAsync(orderId, itemId, EditCommand(1, addOns: (EggAddOnId, 1)));
+
+        Assert.NotNull(controller.TempData["Error"]);
+        Assert.Empty(LoadItem(orderId, itemId).AddOns);
+        Assert.Equal(0, _host.LoadOrder(orderId).Version);
+    }
+
+    [Fact]
+    public async Task EditItem_InactiveMenuItem_CannotAddAddOn()
+    {
+        var (orderId, itemId) = SeedForEdit(OrderStatus.Open, Item(isPrinted: true, menuItemId: InactiveItemId, unitPrice: 50m));
+
+        var controller = await EditAsync(orderId, itemId, EditCommand(1, addOns: (EggAddOnId, 1)));
+
+        Assert.NotNull(controller.TempData["Error"]);
+        Assert.Empty(LoadItem(orderId, itemId).AddOns);
+        Assert.True(LoadItem(orderId, itemId).IsPrinted);
+    }
+
+    [Fact]
+    public async Task EditItem_AmountDecrease_ShowsLess()
+    {
+        var (orderId, itemId) = SeedForEdit(OrderStatus.Open, Item(quantity: 2));
+
+        var controller = await EditAsync(orderId, itemId, EditCommand(1));
+
+        Assert.Equal("已修改。金額 $200 → $100（少 $100）", controller.TempData["Success"]);
+    }
+
+    [Fact]
+    public async Task EditItem_AmountUnchanged_ShowsModifiedOnly()
+    {
+        var (orderId, itemId) = SeedForEdit(OrderStatus.Open, Item());
+
+        var controller = await EditAsync(orderId, itemId, EditCommand(1, note: "去冰"));
+
+        Assert.Equal("已修改。", controller.TempData["Success"]);
+    }
+
+    [Fact]
+    public async Task EditItem_ExistingAddOn_KeepsSnapshotPrice()
+    {
+        // 加蛋目前 $10，下單時是 $20：原有加料只改數量，價格維持快照
+        var (orderId, itemId) = SeedForEdit(OrderStatus.Open,
+            ItemWithAddOn(quantity: 1, isPrinted: false, EggAddOnId, "蛋（舊名）", addOnPrice: 20m, addOnQuantity: 1));
+
+        await EditAsync(orderId, itemId, EditCommand(1, spice: 2, addOns: (EggAddOnId, 2)));
+
+        var addOn = Assert.Single(LoadItem(orderId, itemId).AddOns);
+        Assert.Equal(("蛋（舊名）", 20m, 2), (addOn.AddOnName, addOn.UnitPrice, addOn.Quantity));
+        Assert.Equal(160m, _host.LoadOrder(orderId).TotalAmount);
+    }
+
+    [Fact]
+    public async Task EditItem_NewAddOn_UsesCurrentPrice()
+    {
+        var (orderId, itemId) = SeedForEdit(OrderStatus.Open, Item(menuItemId: CustomItemId, unitPrice: 120m));
+
+        await EditAsync(orderId, itemId, EditCommand(1, addOns: (EggAddOnId, 1)));
+
+        var addOn = Assert.Single(LoadItem(orderId, itemId).AddOns);
+        Assert.Equal(("加蛋", 10m, 1), (addOn.AddOnName, addOn.UnitPrice, addOn.Quantity));
+        Assert.Equal(130m, _host.LoadOrder(orderId).TotalAmount);
+    }
+
+    [Fact]
+    public async Task EditItem_RemovedAddOn_DeletedFromItem()
+    {
+        var (orderId, itemId) = SeedForEdit(OrderStatus.Open,
+            ItemWithAddOn(quantity: 1, isPrinted: false, EggAddOnId, "加蛋", addOnPrice: 10m, addOnQuantity: 1));
+
+        await EditAsync(orderId, itemId, EditCommand(1, spice: 2));
+
+        Assert.Empty(LoadItem(orderId, itemId).AddOns);
+        Assert.Equal(120m, _host.LoadOrder(orderId).TotalAmount);
+        using var db = _host.CreateDbContext();
+        Assert.Empty(db.OrderItemAddOns);
+    }
+
+    [Fact]
+    public async Task EditItem_NewInactiveAddOn_Rejected()
+    {
+        var (orderId, itemId) = SeedForEdit(OrderStatus.Open, Item(menuItemId: CustomItemId, unitPrice: 120m));
+
+        var controller = await EditAsync(orderId, itemId, EditCommand(1, addOns: (InactiveAddOnId, 1)));
+
+        Assert.NotNull(controller.TempData["Error"]);
+        Assert.Empty(LoadItem(orderId, itemId).AddOns);
+        Assert.Equal(0, _host.LoadOrder(orderId).Version);
+    }
+
+    [Fact]
+    public async Task EditItem_ExistingInactiveAddOn_CanKeepOrDecreaseButNotIncrease()
+    {
+        var (orderId, itemId) = SeedForEdit(OrderStatus.Open,
+            ItemWithAddOn(quantity: 1, isPrinted: false, InactiveAddOnId, "停用加料", addOnPrice: 20m, addOnQuantity: 2));
+
+        // 保留：只改備註
+        var keep = await EditAsync(orderId, itemId, EditCommand(1, spice: 2, note: "少辣", addOns: (InactiveAddOnId, 2)));
+        Assert.Null(keep.TempData["Error"]);
+
+        // 減量
+        var decrease = await EditAsync(orderId, itemId, EditCommand(1, spice: 2, note: "少辣", addOns: (InactiveAddOnId, 1)));
+        Assert.Null(decrease.TempData["Error"]);
+        Assert.Equal(1, Assert.Single(LoadItem(orderId, itemId).AddOns).Quantity);
+
+        // 加量：擋下且不丟例外
+        var increase = await EditAsync(orderId, itemId, EditCommand(1, spice: 2, note: "少辣", addOns: (InactiveAddOnId, 3)));
+        Assert.NotNull(increase.TempData["Error"]);
+        Assert.Equal(1, Assert.Single(LoadItem(orderId, itemId).AddOns).Quantity);
+    }
+
+    [Fact]
+    public async Task EditItem_InactiveMenuItem_CanDecreaseButNotIncrease()
+    {
+        var (orderId, itemId) = SeedForEdit(OrderStatus.Open, Item(quantity: 2, isPrinted: true, menuItemId: InactiveItemId, unitPrice: 50m));
+
+        var decrease = await EditAsync(orderId, itemId, EditCommand(1));
+        Assert.Null(decrease.TempData["Error"]);
+        Assert.Equal(1, LoadItem(orderId, itemId).Quantity);
+
+        var increase = await EditAsync(orderId, itemId, EditCommand(2));
+        Assert.NotNull(increase.TempData["Error"]);
+        Assert.Equal(1, LoadItem(orderId, itemId).Quantity);
+    }
+
+    [Fact]
+    public async Task EditItem_SpiceIgnoredWhenItemHasNoSpice()
+    {
+        var (orderId, itemId) = SeedForEdit(OrderStatus.Open, Item());
+
+        await EditAsync(orderId, itemId, EditCommand(2, spice: 5));
+
+        var item = LoadItem(orderId, itemId);
+        Assert.Equal(2, item.Quantity);
+        Assert.Null(item.SpiceLevel);
+    }
+
+    [Fact]
+    public async Task EditItem_QuantityZero_Rejected()
+    {
+        // 不要了請按「移除」；表單驗證之外，服務本身也擋，避免其他路徑繞過
+        var (orderId, itemId) = SeedForEdit(OrderStatus.Open, Item(quantity: 2));
+
+        var controller = await EditAsync(orderId, itemId, EditCommand(0));
+
+        Assert.NotNull(controller.TempData["Error"]);
+        Assert.Equal(2, LoadItem(orderId, itemId).Quantity);
+    }
+
+    [Fact]
+    public async Task EditItem_OverMaxPendingItems_Rejected()
+    {
+        // 已出單品項改完會變回待出單、多佔一列
+        var items = new[] { Item(isPrinted: true) }
+            .Concat(Enumerable.Range(0, OrderLimits.MaxPendingItems).Select(_ => Item()))
+            .ToArray();
+        var (orderId, itemId) = SeedForEdit(OrderStatus.Open, items);
+
+        var controller = await EditAsync(orderId, itemId, EditCommand(2));
+
+        Assert.NotNull(controller.TempData["Error"]);
+        var item = LoadItem(orderId, itemId);
+        Assert.Equal((1, true), (item.Quantity, item.IsPrinted));
+        Assert.Equal(0, _host.LoadOrder(orderId).Version);
+    }
+
+    [Fact]
+    public async Task EditItem_PendingItemsJustBelowMax_Allowed()
+    {
+        // 邊界：19 列待出單＋改完變回待出單的這道 = 20 列，剛好在上限內
+        var items = new[] { Item(isPrinted: true) }
+            .Concat(Enumerable.Range(0, OrderLimits.MaxPendingItems - 1).Select(_ => Item()))
+            .ToArray();
+        var (orderId, itemId) = SeedForEdit(OrderStatus.Open, items);
+
+        var controller = await EditAsync(orderId, itemId, EditCommand(2));
+
+        Assert.Null(controller.TempData["Error"]);
+        var item = LoadItem(orderId, itemId);
+        Assert.Equal((2, false), (item.Quantity, item.IsPrinted));
+    }
+
+    [Fact]
+    public async Task EditItem_OverMaxOrderTotal_Rejected()
+    {
+        var (orderId, itemId) = SeedForEdit(OrderStatus.Open, Item(unitPrice: 5000m));
+
+        var controller = await EditAsync(orderId, itemId, EditCommand(21));
+
+        Assert.Equal($"訂單總額不可超過 ${OrderLimits.MaxOrderTotal:N0}，請檢查份數或品項售價。", controller.TempData["Error"]);
+        Assert.Equal(1, LoadItem(orderId, itemId).Quantity);
+        Assert.Equal(5000m, _host.LoadOrder(orderId).TotalAmount);
+    }
+
+    [Theory]
+    [InlineData(OrderStatus.Completed)]
+    [InlineData(OrderStatus.Voided)]
+    public async Task EditItem_CompletedOrVoidedOrder_Rejected(OrderStatus status)
+    {
+        var (orderId, itemId) = SeedForEdit(status, Item(isPrinted: true));
+
+        var controller = await EditAsync(orderId, itemId, EditCommand(2));
+
+        Assert.Equal("訂單已鎖定，無法修改", controller.TempData["Error"]);
+        Assert.Equal(1, LoadItem(orderId, itemId).Quantity);
+    }
+
+    [Fact]
+    public async Task EditItem_StaleBaseline_Rejected()
+    {
+        // 兩台 iPad 同時開同一道的修改畫面：先存的生效，後存的不得蓋掉
+        var (orderId, itemId) = SeedForEdit(OrderStatus.Open, Item(isPrinted: true));
+        var staleBaseline = OrderItemSnapshot.Fingerprint(LoadItem(orderId, itemId));
+        await EditAsync(orderId, itemId, EditCommand(2));
+
+        var controller = _host.CreateController();
+        await controller.EditItem(orderId, itemId, staleBaseline, EditCommand(3));
+
+        Assert.Contains("請重新整理", (string?)controller.TempData["Error"]);
+        Assert.Equal(2, LoadItem(orderId, itemId).Quantity);
+    }
+
+    [Fact]
+    public async Task EditItem_UnknownItem_ReturnsNotFound()
+    {
+        var (orderId, _) = SeedForEdit(OrderStatus.Open, Item());
+
+        var result = await _host.CreateController().EditItem(orderId, 999, "x", EditCommand(2));
+
+        Assert.IsType<NotFoundResult>(result);
+    }
+
+    [Fact]
+    public async Task EditItem_PrintedItem_SetsAutoPrintOnIPad()
+    {
+        var (orderId, itemId) = SeedForEdit(OrderStatus.Open, Item(isPrinted: true));
+
+        var controller = await EditAsync(orderId, itemId, EditCommand(2));
+
+        Assert.Equal(true, controller.TempData["AutoPrint"]);
+        Assert.Equal("已修改。金額 $100 → $200（多 $100）", controller.TempData["Success"]);
+    }
+
+    [Fact]
+    public async Task EditItem_PrintedItemFromPhone_AsksToPrintOnIPad()
+    {
+        var (orderId, itemId) = SeedForEdit(OrderStatus.Open, Item(isPrinted: true));
+
+        var controller = await EditAsync(orderId, itemId, EditCommand(2), IPhoneUserAgent);
+
+        Assert.Null(controller.TempData["AutoPrint"]);
+        Assert.Equal("已修改。金額 $100 → $200（多 $100），請到 iPad 出改單。", controller.TempData["Success"]);
+    }
+
+    [Fact]
+    public async Task EditItem_PendingItem_NoAutoPrint()
+    {
+        // 廚房還沒收到的品項直接改，等店員按「確認訂單」時一起出單
+        var (orderId, itemId) = SeedForEdit(OrderStatus.Open, Item());
+
+        var controller = await EditAsync(orderId, itemId, EditCommand(2));
+
+        Assert.Null(controller.TempData["AutoPrint"]);
+        Assert.NotNull(controller.TempData["Success"]);
+    }
+
+    [Fact]
+    public async Task Checkout_EditedPrintedItemNotReprinted_Blocked()
+    {
+        // 改單沒印出來前廚房不知道內容變了，沿用「有待出單品項不能結帳」擋下，不另寫規則
+        var (orderId, itemId) = SeedForEdit(OrderStatus.Open, Item(isPrinted: true));
+        await EditAsync(orderId, itemId, EditCommand(2));
+        var controller = _host.CreateController();
+
+        await controller.Checkout(orderId, receivedAmount: 1000m, expectedTotal: 200m);
+
+        Assert.Equal("尚有 2 份未出單，請先確認訂單或取消這些品項。", controller.TempData["Error"]);
+        Assert.Equal(OrderStatus.Open, _host.LoadOrder(orderId).Status);
     }
 
     // ── 結帳與作廢（狀態轉換） ─────────────────────────────────
@@ -1128,6 +1683,20 @@ public sealed class OrderControllerTests : IDisposable
         Assert.Equal("訂單已作廢，並移除 2 項未出單品項。", controller.TempData["Success"]);
         using var db = _host.CreateDbContext();
         Assert.Empty(db.OrderItemAddOns);
+    }
+
+    [Fact]
+    public async Task Void_EditedPrintedItem_NotDeleted()
+    {
+        // v46：改單待出的品項廚房已收過，作廢時不可當成未出單品項刪掉
+        var orderId = SeedOrderWithOnlyEditedPrintedItem();
+
+        await _host.CreateController().Void(orderId, new VoidOrderCommand("客人離開"));
+
+        var order = _host.LoadOrder(orderId);
+        Assert.Equal(OrderStatus.Voided, order.Status);
+        Assert.Single(order.Items);
+        Assert.Equal(200m, order.TotalAmount);
     }
 
     [Fact]

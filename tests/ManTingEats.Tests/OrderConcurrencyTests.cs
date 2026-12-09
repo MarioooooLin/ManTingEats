@@ -364,6 +364,88 @@ public sealed class OrderConcurrencyTests : IDisposable
         Assert.Equal(999m, saved.TotalAmount);
     }
 
+    /// <summary>修改畫面開啟時帶出的指紋（v46）。</summary>
+    private string BaselineOf(int orderId, int itemId) =>
+        OrderItemSnapshot.Fingerprint(_host.LoadOrder(orderId).Items.Single(i => i.Id == itemId));
+
+    [Fact]
+    public async Task EditItem_ConcurrentChangeOnOtherItem_RetriesOnce()
+    {
+        // 另一台改的是別道：這道的內容沒變，自動重讀重做一次即可（v46）
+        var orderId = _host.SeedOrder(OrderStatus.Open, Item(isPrinted: true), Item());
+        var ids = _host.LoadOrder(orderId).Items.Select(i => i.Id).Order().ToList();
+        var (targetId, otherId) = (ids[0], ids[1]);
+        var baseline = BaselineOf(orderId, targetId);
+        var controller = _host.CreateController(new RacingChangeInterceptor(_host, orderId,
+            o => o.Items.Single(i => i.Id == otherId).Quantity = 5, maxTimes: 1));
+
+        var result = await controller.EditItem(orderId, targetId, baseline, new EditOrderItemCommand(2, null, null, null));
+
+        Assert.IsType<RedirectToActionResult>(result);
+        Assert.Null(controller.TempData["Error"]);
+        Assert.NotNull(controller.TempData["Success"]);
+        var saved = _host.LoadOrder(orderId);
+        var target = saved.Items.Single(i => i.Id == targetId);
+        Assert.Equal((2, false), (target.Quantity, target.IsPrinted));
+        Assert.NotNull(target.PrintedSnapshot);
+        Assert.Equal(5, saved.Items.Single(i => i.Id == otherId).Quantity);
+        Assert.Equal(700m, saved.TotalAmount);
+    }
+
+    [Fact]
+    public async Task EditItem_ConcurrentChangeOnSameItem_RejectedByBaseline()
+    {
+        // 兩台同時改同一道：重試時重新比對指紋，後存的被擋下，不得蓋掉前者
+        var orderId = _host.SeedOrder(OrderStatus.Open, Item(isPrinted: true));
+        var itemId = _host.LoadOrder(orderId).Items.Single().Id;
+        var baseline = BaselineOf(orderId, itemId);
+        var controller = _host.CreateController(new RacingChangeInterceptor(_host, orderId,
+            o => o.Items.Single().Quantity = 4, maxTimes: 1));
+
+        await controller.EditItem(orderId, itemId, baseline, new EditOrderItemCommand(2, null, null, null));
+
+        Assert.Contains("請重新整理", (string?)controller.TempData["Error"]);
+        Assert.Null(controller.TempData["Success"]);
+        Assert.Equal(4, _host.LoadOrder(orderId).Items.Single().Quantity);
+    }
+
+    [Fact]
+    public async Task EditItem_ConflictsTwice_ShowsConflict()
+    {
+        var orderId = _host.SeedOrder(OrderStatus.Open, Item(isPrinted: true));
+        var itemId = _host.LoadOrder(orderId).Items.Single().Id;
+        var baseline = BaselineOf(orderId, itemId);
+        var controller = _host.CreateController(new RacingChangeInterceptor(_host, orderId, o => o.TableNumber += "x"));
+
+        var result = await controller.EditItem(orderId, itemId, baseline, new EditOrderItemCommand(2, null, null, null));
+
+        Assert.IsType<RedirectToActionResult>(result);
+        Assert.Equal(ConflictMessage, controller.TempData["Error"]);
+        Assert.Null(controller.TempData["Success"]);
+        Assert.Null(controller.TempData["AutoPrint"]);
+        var item = _host.LoadOrder(orderId).Items.Single();
+        Assert.Equal((1, true), (item.Quantity, item.IsPrinted));
+    }
+
+    [Fact]
+    public async Task Version_EditItem_IncrementsOnce()
+    {
+        // 同一次修改動到品項、加料、總額，版本只 +1
+        var item = Item(menuItemId: CustomItemId, unitPrice: 120m);
+        item.SpiceLevel = 2;
+        item.AddOns.Add(new OrderItemAddOn { AddOnId = EggAddOnId, AddOnName = "加蛋", UnitPrice = 10m, Quantity = 1 });
+        var orderId = _host.SeedOrder(OrderStatus.Open, item);
+        var itemId = _host.LoadOrder(orderId).Items.Single().Id;
+        var baseline = BaselineOf(orderId, itemId);
+
+        await _host.CreateController().EditItem(orderId, itemId, baseline,
+            new EditOrderItemCommand(2, "少辣", 3, [new AddOnSelectionCommand(EggAddOnId, 2)]));
+
+        var saved = _host.LoadOrder(orderId);
+        Assert.Equal(1, saved.Version);
+        Assert.Equal(280m, saved.TotalAmount);
+    }
+
     [Fact]
     public async Task CancelPendingItems_ConcurrentAddItems_BlockedAndOrderKept()
     {

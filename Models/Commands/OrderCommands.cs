@@ -54,5 +54,15 @@ public sealed record AddOrderItemCommand(
 public sealed record AddOrderItemsCommand(
     [Required(ErrorMessage = "請先選擇品項")][MinLength(1, ErrorMessage = "請先選擇品項")] List<AddOrderItemCommand> Items);
 
+/// <summary>
+/// 修改已送出的品項（v46）：整道的新內容（品項本身不可換）。份數最少 1，不要了請按「移除」；
+/// 加料為修改後要保留的完整清單，沒列到的原有加料會被拿掉。
+/// </summary>
+public sealed record EditOrderItemCommand(
+    [Range(1, OrderLimits.MaxQuantity, ErrorMessage = "數量需介於 1 到 99")] int Quantity,
+    [StringLength(100, ErrorMessage = "備註不得超過 100 字")] string? Note,
+    [Range(OrderLimits.MinSpiceLevel, OrderLimits.MaxSpiceLevel, ErrorMessage = "辣度需介於 {1} 到 {2}")] int? SpiceLevel,
+    List<AddOnSelectionCommand>? AddOns);
+
 public sealed record VoidOrderCommand(
     [Required(ErrorMessage = "請輸入作廢原因")][StringLength(200, ErrorMessage = "原因不得超過 200 字")] string Reason);

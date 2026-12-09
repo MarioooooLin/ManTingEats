@@ -482,11 +482,26 @@ public sealed class OrderController : Controller
 
         // 此處只產生出單內容、不標記已出單：要等 PassPRNT 回報成功（PrintResult → MarkPrinted）才算數
         var isFirstBatch = OrderTicket.IsFirstBatch(order);
+        // 改單（v46）：已出單後被修改的品項另列「原 → 新」，其餘待出單品項照舊印成加點；全單已列出每道目前內容，不分區。
+        // 原內容壞掉無法解析時以目前內容代替：仍要把這道送到廚房，只是印不出差異，不能讓整張單出不了
+        List<ChangedTicketItem> changedItems = isFirstBatch
+            ? []
+            : pendingItems
+                .Where(i => i.PrintedSnapshot != null)
+                .Select(i =>
+                {
+                    var current = OrderItemSnapshot.Capture(i);
+                    var printed = OrderItemSnapshot.Parse(i.PrintedSnapshot) ?? current;
+                    return new ChangedTicketItem(i, OrderItemSnapshot.Diff(printed, current));
+                })
+                .ToList();
+        var addedItems = pendingItems.Where(i => i.PrintedSnapshot == null).ToList();
         return View("Print", new PrintTicketViewModel
         {
             Order = order,
-            Title = isFirstBatch ? "全　單" : "加　點",
-            Items = isFirstBatch ? order.Items.ToList() : pendingItems,
+            Title = OrderTicket.Title(isFirstBatch, changedItems.Count > 0, addedItems.Count > 0),
+            Items = isFirstBatch ? order.Items.ToList() : addedItems,
+            ChangedItems = changedItems,
             TotalLabel = isFirstBatch ? "總金額" : "訂單目前總金額",
             PrintedAt = TaipeiTime.Now,
             ResultPath = Url.Action(nameof(PrintResult), new { orderId, items = OrderTicket.FormatItemIds(pendingItems) })!,
@@ -666,8 +681,9 @@ public sealed class OrderController : Controller
         }
 
         // 「取消」只用於未成立（從未出單）的訂單（v15）；已成立的訂單廚房已收到，整張不要須「作廢」留下原因，
-        // 個別待出單品項則逐項「移除」。畫面上已成立的訂單不會顯示「取消」，此處為後端再檢查一次
-        if (order.Items.Any(i => i.IsPrinted))
+        // 個別待出單品項則逐項「移除」。畫面上已成立的訂單不會顯示「取消」，此處為後端再檢查一次。
+        // 改單待出的品項廚房也收過（v46），看 SentToKitchen，避免唯一一道已出單品項被修改後整張單可被刪除
+        if (order.Items.Any(i => i.SentToKitchen))
         {
             TempData["Error"] = "訂單已出單，無法取消；整張訂單請使用「作廢」，個別待出單品項請逐項移除。";
             return RedirectToAction(nameof(Details), new { id = orderId });
@@ -713,8 +729,9 @@ public sealed class OrderController : Controller
 
         var item = order.Items.SingleOrDefault(i => i.Id == orderItemId);
         // 已出單品項也可移除（v43.4，小攤的出單只是參考，點錯要能直接改；畫面會先請店員確認廚房做了沒）。
-        // 但至少要留一道已出單品項：否則移光後訂單變回「未成立」，可「取消」整張刪除、不留紀錄（稽核第 1 項）；整張不要請作廢
-        if (item is { IsPrinted: true } && !order.Items.Any(i => i.IsPrinted && i.Id != item.Id))
+        // 但至少要留一道已出單品項：否則移光後訂單變回「未成立」，可「取消」整張刪除、不留紀錄（稽核第 1 項）；整張不要請作廢。
+        // 改單待出的品項廚房也收過（v46），一律看 SentToKitchen
+        if (item is { SentToKitchen: true } && !order.Items.Any(i => i.SentToKitchen && i.Id != item.Id))
         {
             TempData["Error"] = "最後一道不能移除，整張不要請作廢";
             return RedirectToAction(nameof(Details), new { id = orderId });
@@ -722,9 +739,9 @@ public sealed class OrderController : Controller
 
         if (item is not null)
         {
-            if (item.IsPrinted)
+            if (item.SentToKitchen)
             {
-                // 已出單品項被移除時金額會變少，留日誌供事後對帳
+                // 已出單品項（含改單待出）被移除時金額會變少，留日誌供事後對帳
                 _logger.LogInformation("員工 {EmployeeId} 移除訂單 {OrderId}（單號 #{DailyNumber}）已出單品項 {MenuItemId} x{Quantity}，小計 {Subtotal}",
                     CurrentEmployeeId, order.Id, order.DailyNumber, item.MenuItemId, item.Quantity, item.Subtotal);
             }
@@ -745,6 +762,162 @@ public sealed class OrderController : Controller
             TempData["Success"] = "已移除品項。";
         }
 
+        return RedirectToAction(nameof(Details), new { id = orderId });
+    }
+
+    /// <summary>
+    /// 修改已送出的品項（v46）：份數、辣度、備註、加料。已出單的改完變回待出單並記下廚房手上的內容（PrintedSnapshot），
+    /// 沿用待出單機制出改單、擋結帳；改回原樣則取消改單。修改不依賴畫面上的舊金額，衝突時比照加點自動重試一次；
+    /// 同一道被別台改過則由 baseline 擋下，不會蓋掉前者。
+    /// </summary>
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> EditItem(int orderId, int orderItemId, string? baseline, EditOrderItemCommand command)
+    {
+        EditItemOutcome outcome = null!; // 存檔成功時必定已由下方指定
+        var stop = await SaveWithOneRetryAsync(orderId, nameof(EditItem), async () =>
+        {
+            (var result, var applied) = await ApplyEditItemAsync(orderId, orderItemId, baseline, command);
+            if (applied is not null)
+            {
+                outcome = applied;
+            }
+            return result;
+        });
+        if (stop is not null)
+        {
+            return stop;
+        }
+
+        var item = outcome.Item;
+        var after = OrderItemSnapshot.Capture(item);
+        if (outcome.WasSentToKitchen)
+        {
+            // 廚房收過的品項被改，金額與出餐內容都變了，留日誌供事後對帳（v46）
+            var changes = string.Join("；", OrderItemSnapshot.Diff(outcome.Before, after)
+                .Where(d => d.Changed)
+                .Select(d => $"{d.Label} {d.Before} → {d.After}"));
+            _logger.LogInformation("員工 {EmployeeId} 修改訂單 {OrderId}（單號 #{DailyNumber}）已出單品項 {OrderItemId}（品項 {MenuItemId}）{Kind}：{Changes}；金額 {BeforeSubtotal} → {AfterSubtotal}",
+                CurrentEmployeeId, orderId, outcome.Order.DailyNumber, item.Id, item.MenuItemId,
+                outcome.Reverted ? "（改回原內容，取消改單）" : string.Empty, changes, outcome.BeforeSubtotal, item.Subtotal);
+        }
+
+        // 改回廚房手上的內容：告訴店員不必出單，免得以為還要再印一張
+        // 其餘顯示訂單總額的變化（Ruling 4）：收錢看的是總額，避免店員照原價收錢
+        var difference = outcome.Order.TotalAmount - outcome.BeforeTotal;
+        var totalChange = difference == 0
+            ? string.Empty
+            : $"金額 ${outcome.BeforeTotal:F0} → ${outcome.Order.TotalAmount:F0}（{(difference > 0 ? "多" : "少")} ${Math.Abs(difference):F0}）";
+        var message = outcome.Reverted
+            ? "已改回原內容，不用出改單。" + totalChange
+            : "已修改。" + totalChange;
+
+        // 只有改單待出（廚房收過且內容變了）才要出單；廚房還沒收到的品項等下次「確認訂單」一起出
+        if (item.PrintedSnapshot is not null)
+        {
+            if (IsPhoneRequest)
+            {
+                message += (message.EndsWith('。') ? "" : "，") + "請到 iPad 出改單。";
+            }
+            else
+            {
+                // 比照送出即出單（v14）：導回訂單頁後由頁面自動按「確認訂單」
+                TempData["AutoPrint"] = true;
+            }
+        }
+
+        TempData["Success"] = message;
+        return RedirectToAction(nameof(Details), new { id = orderId });
+    }
+
+    /// <summary>修改成功後產生訊息與日誌所需的資料：修改前的內容、小計與訂單總額、修改前廚房是否收過這道、是否改回原內容（取消改單）。</summary>
+    private sealed record EditItemOutcome(Order Order, OrderItem Item, ItemContent Before, decimal BeforeSubtotal, decimal BeforeTotal, bool WasSentToKitchen, bool Reverted);
+
+    /// <summary>
+    /// 修改品項的「讀取＋檢查＋變更」（v46）：並行衝突重試時會再呼叫一次，以最新的訂單重新檢查 baseline 與上限。
+    /// 回傳 Stop 非 null 表示檢查未過、不可存檔。
+    /// </summary>
+    private async Task<(IActionResult? Stop, EditItemOutcome? Outcome)> ApplyEditItemAsync(int orderId, int orderItemId, string? baseline, EditOrderItemCommand command)
+    {
+        var order = await _db.Orders
+            .Include(o => o.Items)
+                .ThenInclude(i => i.AddOns)
+            .SingleOrDefaultAsync(o => o.Id == orderId);
+        var item = order?.Items.SingleOrDefault(i => i.Id == orderItemId);
+        if (order is null || item is null)
+        {
+            return (NotFound(), null);
+        }
+
+        if (!ModelState.IsValid)
+        {
+            return (EditItemError(orderId, string.Join("；", ModelState.Values.SelectMany(v => v.Errors).Select(e => e.ErrorMessage).Distinct())), null);
+        }
+
+        if (order.Status != OrderStatus.Open)
+        {
+            return (EditItemError(orderId, "訂單已鎖定，無法修改"), null);
+        }
+
+        // 修改畫面開啟後這道被別台改過（重試時重讀到的也算）：照存會蓋掉對方的修改，請店員看過最新內容再改
+        if (baseline != OrderItemSnapshot.Fingerprint(item))
+        {
+            return (EditItemError(orderId, "這道剛被其他裝置修改，請重新整理後再操作。"), null);
+        }
+
+        var before = OrderItemSnapshot.Capture(item);
+        var beforeSubtotal = item.Subtotal;
+        var beforeTotal = order.TotalAmount;
+        var reverted = false;
+        var wasPrinted = item.IsPrinted;
+        var wasSentToKitchen = item.SentToKitchen;
+        var snapshot = OrderItemSnapshot.Parse(item.PrintedSnapshot);
+        var pendingCount = order.Items.Count(i => !i.IsPrinted);
+
+        var error = await _orderItemFactory.ApplyEditAsync(item, command);
+        if (error is not null)
+        {
+            return (EditItemError(orderId, error), null);
+        }
+
+        var after = OrderItemSnapshot.Capture(item);
+        if (OrderItemSnapshot.SameContent(before, after))
+        {
+            return (EditItemError(orderId, "沒有變更"), null);
+        }
+
+        if (wasPrinted)
+        {
+            // 記下廚房手上的版本，改單才印得出「原 → 新」；變回待出單後沿用既有出單與結帳規則
+            item.PrintedSnapshot = OrderItemSnapshot.Serialize(before);
+            item.IsPrinted = false;
+        }
+        else if (snapshot is not null && OrderItemSnapshot.SameContent(snapshot, after))
+        {
+            // 改回廚房手上的內容：不必再出改單。已有快照時保留不覆寫，改兩次的「原」仍是第一次修改前的內容
+            item.PrintedSnapshot = null;
+            item.IsPrinted = true;
+            reverted = true;
+        }
+
+        // 已出單品項改完會變回待出單、多佔一列；上限理由同加點（出單內容放在網址，過長可能列印失敗）
+        if (pendingCount + (wasPrinted && !item.IsPrinted ? 1 : 0) > OrderLimits.MaxPendingItems)
+        {
+            return (EditItemError(orderId, $"待出單最多 {OrderLimits.MaxPendingItems} 種品項（目前 {pendingCount} 種），已出單的品項改完會變回待出單，請先在 iPad 出單後再修改。"), null);
+        }
+
+        order.TotalAmount = ComputeTotal(order);
+        if (order.TotalAmount > OrderLimits.MaxOrderTotal)
+        {
+            return (EditItemError(orderId, $"訂單總額不可超過 ${OrderLimits.MaxOrderTotal:N0}，請檢查份數或品項售價。"), null);
+        }
+
+        return (null, new EditItemOutcome(order, item, before, beforeSubtotal, beforeTotal, wasSentToKitchen, reverted));
+    }
+
+    private IActionResult EditItemError(int orderId, string message)
+    {
+        TempData["Error"] = message;
         return RedirectToAction(nameof(Details), new { id = orderId });
     }
 
@@ -869,8 +1042,8 @@ public sealed class OrderController : Controller
             return RedirectToAction(nameof(Details), new { id });
         }
 
-        // 作廢只用於已成立（出過單）的訂單（v15）；未成立的訂單請用「取消」直接刪除
-        if (!order.Items.Any(i => i.IsPrinted))
+        // 作廢只用於已成立（出過單）的訂單（v15）；未成立的訂單請用「取消」直接刪除。改單待出也算出過單（v46）
+        if (!order.Items.Any(i => i.SentToKitchen))
         {
             TempData["Error"] = "訂單尚未出單，請使用「取消」。";
             return RedirectToAction(nameof(Details), new { id });
@@ -883,8 +1056,9 @@ public sealed class OrderController : Controller
         }
 
         // 未出單品項廚房從未收到，作廢時一併刪除（v15，2026-10-13 使用者決議），
-        // 讓作廢紀錄與總金額只反映實際出過單的品項，與紙本出單一致；結帳前必須出完單，因此只有未結帳訂單會有
-        var pendingItems = order.Items.Where(i => !i.IsPrinted).ToList();
+        // 讓作廢紀錄與總金額只反映實際出過單的品項，與紙本出單一致；結帳前必須出完單，因此只有未結帳訂單會有。
+        // 改單待出的品項廚房已收過（v46），保留不刪
+        var pendingItems = order.Items.Where(i => !i.SentToKitchen).ToList();
         foreach (var item in pendingItems)
         {
             order.Items.Remove(item);
