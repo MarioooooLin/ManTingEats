@@ -70,8 +70,8 @@ public sealed class MobileQueueController(
     }
 
     /// <summary>
-    /// 刪除待確認的點單，可同時封鎖（v44.3，spec §6）。表單預設勾「封鎖這支手機」、不勾「封鎖 IP」；
-    /// 參數預設 false 是因為未勾的 checkbox 不會送出，預設值必須代表「沒勾」。
+    /// 刪除待確認的點單，可同時封鎖（v44.3，spec §6）。表單兩個封鎖選項都預設不勾（v44.5，店員判斷惡作劇才勾）；
+    /// 參數預設 false 是因為未勾的 checkbox 不會送出，預設值必須代表「沒勾」＝只刪不封鎖。
     /// 任何店員都能封鎖（與刪除同權限），提早解除則在店長限定的「手機點餐」頁。
     /// </summary>
     [HttpPost, ValidateAntiForgeryToken]

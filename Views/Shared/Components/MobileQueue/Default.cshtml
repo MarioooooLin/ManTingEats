@@ -117,18 +117,21 @@
                                 <button type="submit" class="btn btn-outline-danger btn-lg mobile-queue-btn">刪除</button>
                             </form>
                         </div>
-                        @* 刪除時一併封鎖（v44.3，spec §6）：預設只勾手機；IP 可能是電信共用，須店員自己決定。
+                        @* 刪除時一併封鎖（v44.3，spec §6）：兩個都預設不勾（v44.5，2026-12-09 使用者決定；原本預設勾手機，
+                           店員刪測試單或客人點錯的單時容易誤封），店員判斷是惡作劇才自己勾；IP 可能是電信共用，平常不勾。
+                           放在刪除按鈕正下方、淡紅底框起來，看得出是「刪除」的附加選項，不是獨立功能。
                            勾選框用 form 屬性掛到刪除表單，不必把按鈕列拆開；沒有 IP（取不到或已清除）時不顯示 IP 選項 *@
-                        <div class="d-flex flex-wrap gap-3 mt-2 justify-content-end">
+                        <div class="d-flex flex-wrap column-gap-3 ms-auto mt-1 px-2 rounded border border-danger-subtle bg-danger-subtle text-danger-emphasis"
+                             style="width:fit-content;max-width:100%">
                             <label class="form-check-label d-flex align-items-center gap-2 mobile-queue-check">
-                                <input class="form-check-input mt-0" type="checkbox" name="blockDevice" value="true" form="mobile-delete-@order.Id" checked />
-                                封鎖這支手機
+                                <input class="form-check-input mt-0" type="checkbox" name="blockDevice" value="true" form="mobile-delete-@order.Id" />
+                                刪除時一併封鎖這支手機
                             </label>
                             @if (!string.IsNullOrEmpty(order.IpAddress))
                             {
                                 <label class="form-check-label d-flex align-items-center gap-2 mobile-queue-check">
                                     <input class="form-check-input mt-0" type="checkbox" name="blockIp" value="true" form="mobile-delete-@order.Id" />
-                                    封鎖 IP
+                                    刪除時一併封鎖 IP
                                     <span class="small text-muted">（同一電信基地台的其他客人可能一起被擋）</span>
                                 </label>
                             }

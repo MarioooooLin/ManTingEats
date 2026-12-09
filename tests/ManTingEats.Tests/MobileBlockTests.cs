@@ -126,11 +126,27 @@ public sealed class MobileBlockTests : IDisposable
     }
 
     [Fact]
-    public async Task Delete_DefaultBlocksDeviceOnly()
+    public async Task Delete_Default_DeletesWithoutBlocking()
     {
         var id = await SubmitAsync("dev1", EveningUtc);
 
-        // 刪除表單的預設：「封鎖這支手機」勾選、「封鎖 IP」不勾（未勾的 checkbox 不會送出，即 false）
+        // v44.5：刪除表單兩個封鎖選項都預設不勾，未勾的 checkbox 不會送出值，
+        // 所以不帶參數就是表單預設：只刪單、不封鎖（避免店員刪測試單或點錯的單時誤封）
+        await CreateQueue(EveningUtc).Delete(id);
+
+        Assert.Empty(Blocks());
+        using var db = _host.CreateDbContext();
+        Assert.Equal(MobileOrderStatus.StoreDeleted, db.MobileOrders.AsNoTracking().Single(o => o.Id == id).Status);
+        // 沒被封鎖：同一支手機可以馬上再點
+        Assert.IsType<RedirectToActionResult>(await CreateMobile("dev1", EveningUtc).Submit(Cmd()));
+    }
+
+    [Fact]
+    public async Task Delete_DeviceChecked_BlocksDeviceOnly()
+    {
+        var id = await SubmitAsync("dev1", EveningUtc);
+
+        // 店員判斷惡作劇、勾了「刪除時一併封鎖這支手機」才封鎖；「封鎖 IP」沒勾就不封 IP
         await CreateQueue(EveningUtc).Delete(id, blockDevice: true);
 
         var block = Assert.Single(Blocks());

@@ -11,7 +11,12 @@
     <div class="alert alert-warning fs-5" role="alert">已送出，等待店員確認。確認後這裡會顯示單號。</div>
     @if (Model.PickupCode is not null)
     {
-        <div class="fs-4 mb-2">取件代碼：<strong>@Model.PickupCode</strong></div>
+        @* 外帶取件代碼（spec §3）：顧客到櫃台要唸給店員聽，和單號一樣用大字，並直接寫出要做什麼 *@
+        <div class="alert alert-light border text-center mb-3">
+            <div class="fs-5">取件代碼</div>
+            <div class="fw-bold" style="font-size:4rem" id="pickup-code">@Model.PickupCode</div>
+            <div class="fs-5">請到櫃台付款，說出這個代碼</div>
+        </div>
     }
     <div class="fs-5 mb-3">合計（原價）：$@Model.TotalAmount.ToString("F0")</div>
     <form method="post" asp-action="Cancel" asp-route-id="@Model.Id"
@@ -54,6 +59,14 @@
     <div class="alert alert-secondary fs-5" role="alert">已取消。</div>
 </div>
 
+@* 輪詢提示：只在仍會輪詢的狀態（等待確認、內用已確認未結帳）顯示，讓顧客知道不必一直重新整理；
+   終態不輪詢也不顯示。連續失敗 3 次才提示連線不穩，偶發一次失敗不嚇顧客 *@
+@if (Model.KeepsPolling)
+{
+    <p class="text-muted text-center mt-3 mb-1" style="font-size:1rem" id="poll-hint">此頁會自動更新，不用重新整理</p>
+    <div class="alert alert-warning text-center mt-2" style="font-size:1rem" id="poll-unstable" role="status" hidden>連線不穩，正在重試…</div>
+}
+
 @section Scripts {
     <script>
         // 剛送出成功（網址帶 submitted=1）才清掉本機購物車（鍵為 mte_m_cart_營業日），失敗時保留以便修改後重送。
@@ -72,6 +85,8 @@
         (function () {
             var current = '@status';
             if (!@(Model.KeepsPolling ? "true" : "false")) return;
+            var failures = 0;
+            var unstable = document.getElementById('poll-unstable');
             var timer = setInterval(function () {
                 fetch('/m/Order/@Model.Id/State', { credentials: 'same-origin', cache: 'no-store' })
                     .then(function (r) {
@@ -81,9 +96,16 @@
                         return r.json();
                     })
                     .then(function (s) {
+                        // 查到狀態就算連線恢復，收起「連線不穩」
+                        if (s) { failures = 0; if (unstable) { unstable.hidden = true; } }
                         if (s && (s.status !== current || !s.keepPolling)) { clearInterval(timer); location.reload(); }
                     })
-                    .catch(function () { /* 網路暫時不通，下一輪再試 */ });
+                    .catch(function (e) {
+                        // 網路暫時不通：下一輪再試，但記到 console 方便除錯；連續 3 次才讓顧客知道
+                        failures++;
+                        console.warn('點單狀態查詢失敗（第 ' + failures + ' 次），5 秒後重試', e);
+                        if (failures >= 3 && unstable) { unstable.hidden = false; }
+                    });
             }, 5000);
         })();
     </script>

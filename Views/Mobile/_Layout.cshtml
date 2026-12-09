@@ -8,8 +8,13 @@
     <link rel="icon" href="~/favicon.ico" sizes="48x48" asp-append-version="true" />
     <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
-    @* 顧客用大字（18px 起）；不放員工選單，避免顧客誤入後台連結 *@
+    @* 顧客用大字：內文 18px 起、次要文字（價格、品項明細）至少 16px；不放員工選單，避免顧客誤入後台連結。
+       site.css 在寬度 <768px 把 html 設成 14px（後台 iPad 直放用），手機一定落在這個範圍，
+       所有 rem 會縮成 87.5%（內文只剩 15.75px），所以 /m 自己把根字級固定回 16px；
+       這段 <style> 在 site.css 之後載入，同權重後者生效，只影響 /m、不動後台。
+       輸入框（form-control 1rem 以上）因此維持 ≥16px，iOS Safari 聚焦時不會自動放大畫面 *@
     <style>
+        html { font-size: 16px; }
         body { font-size: 1.125rem; }
         .mobile-wrap { max-width: 640px; margin: 0 auto; padding: 1rem; }
     </style>
