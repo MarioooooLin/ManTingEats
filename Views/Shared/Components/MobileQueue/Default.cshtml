@@ -11,7 +11,7 @@
         @if (Model.IsOpen)
         {
             <span class="badge badge-soft-success fs-6">@Model.StatusText</span>
-            <form asp-controller="MobileQueue" asp-action="StopAccepting" method="post" class="ms-auto"
+            <form asp-controller="MobileQueue" asp-action="StopAccepting" method="post" class="ms-auto" data-submit-once
                   onsubmit="return confirm('停止受理手機點餐？顧客會看到暫不受理，之後可再按開始受理。');">
                 <button type="submit" class="btn btn-outline-danger mobile-queue-btn">停止受理</button>
             </form>
@@ -19,7 +19,7 @@
         else
         {
             <span class="badge bg-secondary fs-6">@Model.StatusText</span>
-            <form asp-controller="MobileQueue" asp-action="StartAccepting" method="post" class="ms-auto">
+            <form asp-controller="MobileQueue" asp-action="StartAccepting" method="post" class="ms-auto" data-submit-once>
                 <button type="submit" class="btn btn-success mobile-queue-btn">開始受理</button>
             </form>
         }
@@ -102,17 +102,17 @@
                         <div class="d-flex gap-2">
                             @if (targetClosed is not null)
                             {
-                                <form asp-controller="MobileQueue" asp-action="ConfirmAsNew" asp-route-id="@order.Id" method="post" class="flex-grow-1">
+                                <form asp-controller="MobileQueue" asp-action="ConfirmAsNew" asp-route-id="@order.Id" method="post" class="flex-grow-1" data-submit-once>
                                     <button type="submit" class="btn btn-primary btn-lg w-100 mobile-queue-btn">改開新單</button>
                                 </form>
                             }
                             else
                             {
-                                <form asp-controller="MobileQueue" asp-action="Confirm" asp-route-id="@order.Id" method="post" class="flex-grow-1">
+                                <form asp-controller="MobileQueue" asp-action="Confirm" asp-route-id="@order.Id" method="post" class="flex-grow-1" data-submit-once>
                                     <button type="submit" class="btn btn-primary btn-lg w-100 mobile-queue-btn">確認並出單</button>
                                 </form>
                             }
-                            <form id="mobile-delete-@order.Id" asp-controller="MobileQueue" asp-action="Delete" asp-route-id="@order.Id" method="post"
+                            <form id="mobile-delete-@order.Id" asp-controller="MobileQueue" asp-action="Delete" asp-route-id="@order.Id" method="post" data-submit-once
                                   onsubmit="return confirm('刪除這張手機點單？顧客會看到店家無法受理。');">
                                 <button type="submit" class="btn btn-outline-danger btn-lg mobile-queue-btn">刪除</button>
                             </form>

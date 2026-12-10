@@ -523,6 +523,43 @@ public sealed class OrderControllerTests : IDisposable
         Assert.Null(controller.TempData["AutoPrint"]);
     }
 
+    // ── 送出被擋時保留清單（v48）：只有伺服器接受加點才通知頁面清掉暫存 ──
+
+    [Fact]
+    public async Task AddItems_Success_SetsCartAccepted()
+    {
+        var orderId = _host.SeedOrder();
+        var controller = _host.CreateController();
+
+        await controller.AddItems(orderId, Batch(AddCommand(SimpleItemId)));
+
+        Assert.Equal(true, controller.TempData["CartAccepted"]);
+    }
+
+    [Fact]
+    public async Task AddItems_FromPhone_Success_SetsCartAccepted()
+    {
+        var orderId = _host.SeedOrder();
+        var controller = _host.CreateController();
+        controller.Request.Headers.UserAgent = IPhoneUserAgent;
+
+        await controller.AddItems(orderId, Batch(AddCommand(SimpleItemId)));
+
+        Assert.Equal(true, controller.TempData["CartAccepted"]);
+    }
+
+    [Fact]
+    public async Task AddItems_Blocked_DoesNotSetCartAccepted()
+    {
+        var orderId = _host.SeedOrder();
+        var controller = _host.CreateController();
+
+        await controller.AddItems(orderId, Batch(AddCommand(InactiveItemId)));
+
+        Assert.NotNull(controller.TempData["Error"]);
+        Assert.Null(controller.TempData["CartAccepted"]);
+    }
+
     [Fact]
     public async Task Index_ShowsPendingPrintCountForOpenOrdersOnly()
     {
@@ -535,6 +572,21 @@ public sealed class OrderControllerTests : IDisposable
         Assert.Equal(2, model.PendingPrintCounts[pendingId]);
         Assert.False(model.PendingPrintCounts.ContainsKey(printedId));
         Assert.False(model.PendingPrintCounts.ContainsKey(voidedId));
+    }
+
+    [Fact]
+    public async Task Index_EmptyOrderIds_OnlyOrdersWithoutItems()
+    {
+        // 空單（v48）：沒有任何品項才算；有待出單或已出單品項的單都不是空單
+        var emptyId = _host.SeedOrder();
+        var pendingId = _host.SeedOrder(OrderStatus.Open, Item());
+        var printedId = _host.SeedOrder(OrderStatus.Open, Item(isPrinted: true));
+
+        var model = await IndexAsync();
+
+        Assert.Equal([emptyId], model.EmptyOrderIds.ToArray());
+        Assert.DoesNotContain(pendingId, model.EmptyOrderIds);
+        Assert.DoesNotContain(printedId, model.EmptyOrderIds);
     }
 
     [Fact]
@@ -861,6 +913,22 @@ public sealed class OrderControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task CancelPendingItems_ExpectEmptyButHasItems_Blocked()
+    {
+        // v48：列表頁以「空單」取消，但另一台剛加了品項（列表過時）：不可連同新品項刪除，導回該單確認
+        var orderId = _host.SeedOrder(OrderStatus.Open, Item());
+        var controller = _host.CreateController();
+
+        var result = await controller.CancelPendingItems(orderId, expectEmpty: true);
+
+        var redirect = Assert.IsType<RedirectToActionResult>(result);
+        Assert.Equal("Details", redirect.ActionName);
+        Assert.Equal(orderId, redirect.RouteValues!["id"]);
+        Assert.Equal("這張單剛加了品項，請點進去確認。", controller.TempData["Error"]);
+        Assert.Single(_host.LoadOrder(orderId).Items);
+    }
+
+    [Fact]
     public async Task CancelPendingItems_AfterPrinted_Rejected()
     {
         // 已成立的訂單不可取消：整張須作廢、待出單品項須逐項移除，訂單與品項皆不變
@@ -949,14 +1017,29 @@ public sealed class OrderControllerTests : IDisposable
     }
 
     [Fact]
-    public void PrintResult_Failed_ShowsWarningAndRedirects()
+    public void PrintResult_Failed_SetsPrintFailureAndRedirects()
     {
         var controller = _host.CreateController();
 
         var result = controller.PrintResult(5, "1,2", "1", "Paper Empty");
 
+        var redirect = Assert.IsType<RedirectToActionResult>(result);
+        Assert.Equal("Details", redirect.ActionName);
+        Assert.Equal(PrintFailureMessage.For("1", false), controller.TempData["PrintFailure"]);
+        Assert.Null(controller.TempData["Warning"]);
+        Assert.Equal(false, controller.TempData["PrintFailureIsReprint"]);
+    }
+
+    [Fact]
+    public void PrintResult_ReprintFailed_SetsReprintFlag()
+    {
+        var controller = _host.CreateController();
+
+        var result = controller.PrintResult(5, null, "4", null);
+
         Assert.IsType<RedirectToActionResult>(result);
-        Assert.Contains("出單失敗（Paper Empty）", (string)controller.TempData["Warning"]!);
+        Assert.Equal(PrintFailureMessage.For("4", true), controller.TempData["PrintFailure"]);
+        Assert.Equal(true, controller.TempData["PrintFailureIsReprint"]);
     }
 
     [Fact]
@@ -1646,12 +1729,41 @@ public sealed class OrderControllerTests : IDisposable
         var orderId = _host.SeedOrder(OrderStatus.Open, Item(quantity: 2, isPrinted: true));
         var controller = _host.CreateController();
 
-        await controller.Checkout(orderId, 500m);
+        var result = await controller.Checkout(orderId, 500m);
 
         var order = _host.LoadOrder(orderId);
         Assert.Equal(OrderStatus.Completed, order.Status);
         Assert.NotNull(order.CompletedAt);
-        Assert.Equal("結帳完成，收 $500，找零 $300。", controller.TempData["Success"]);
+        // 結帳後回點餐頁大字顯示找零（v48）
+        Assert.Equal("Index", Assert.IsType<RedirectToActionResult>(result).ActionName);
+        Assert.Equal(OrderNumberText.Format(order, TaipeiTime.BusinessToday), controller.TempData["CheckedOutOrderNumber"]);
+        Assert.Equal("300", controller.TempData["CheckedOutChange"]);
+        Assert.Null(controller.TempData["CheckedOutDiscountNote"]);
+        Assert.Null(controller.TempData["Success"]);
+    }
+
+    [Fact]
+    public async Task Checkout_WithDiscount_SetsDiscountNote()
+    {
+        var orderId = _host.SeedOrder(OrderStatus.Open, Item(quantity: 2, isPrinted: true));
+        var controller = _host.CreateController();
+
+        await controller.Checkout(orderId, 500m, discountedAmount: 180m,
+            discountReason: DiscountReason.RegularCustomer, expectedTotal: 200m);
+
+        Assert.Equal("折扣 $20，應收 $180", controller.TempData["CheckedOutDiscountNote"]);
+        Assert.Equal("320", controller.TempData["CheckedOutChange"]);
+    }
+
+    [Fact]
+    public async Task Checkout_ExactAmount_ChangeIsZero()
+    {
+        var orderId = _host.SeedOrder(OrderStatus.Open, Item(quantity: 2, isPrinted: true));
+        var controller = _host.CreateController();
+
+        await controller.Checkout(orderId, 200m);
+
+        Assert.Equal("0", controller.TempData["CheckedOutChange"]);
     }
 
     [Fact]

@@ -125,3 +125,40 @@ document.addEventListener('click', function (event) {
     }
     location.href = target.dataset.href;
 });
+
+// 防連點（v48）：form 加 data-submit-once 即可，送出後停用送出鈕並改「處理中...」，網路慢時不會重複送出。
+// 監聽在 bubble 階段，讓表單自己的 onsubmit="return confirm(...)" 先跑；按「取消」時 defaultPrevented 為 true，不鎖按鈕。
+// 事件委派在 document 上，手機點單佇列局部重載（innerHTML 置換）後的新表單同樣有效
+document.addEventListener('submit', function (event) {
+    var form = event.target;
+    if (event.defaultPrevented || !form.matches || !form.matches('[data-submit-once]')) {
+        return;
+    }
+    if (form.dataset.submitting === 'true') {
+        event.preventDefault();
+        return;
+    }
+    form.dataset.submitting = 'true';
+    var button = event.submitter || form.querySelector('button[type="submit"]');
+    if (button) {
+        button.dataset.originalText = button.textContent;
+        button.textContent = '處理中...';
+        button.disabled = true;
+    }
+});
+
+// Safari 按上一頁會從 bfcache 還原整頁（連同「處理中...」的狀態）：還原防連點標記、按鈕與文字。
+// 只還原有 data-original-text 的按鈕，不碰 v40 data-create-cooldown 自己的停用
+window.addEventListener('pageshow', function (event) {
+    if (!event.persisted) {
+        return;
+    }
+    document.querySelectorAll('[data-submit-once]').forEach(function (form) {
+        delete form.dataset.submitting;
+        form.querySelectorAll('button[data-original-text]').forEach(function (button) {
+            button.textContent = button.dataset.originalText;
+            button.disabled = false;
+            delete button.dataset.originalText;
+        });
+    });
+});

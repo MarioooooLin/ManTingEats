@@ -90,7 +90,8 @@ public sealed class OrderDiscountTests : IDisposable
         Assert.Equal(DiscountReason.RegularCustomer, order.DiscountReason);
         Assert.Equal("老客人", order.DiscountNote);
         Assert.Equal(EmployeeId, order.DiscountedByEmployeeId);
-        Assert.Equal("結帳完成（折扣 $50，應收 $450），收 $450，找零 $0。", controller.TempData["Success"]);
+        Assert.Equal("折扣 $50，應收 $450", controller.TempData["CheckedOutDiscountNote"]);
+        Assert.Equal("0", controller.TempData["CheckedOutChange"]);
     }
 
     [Fact]

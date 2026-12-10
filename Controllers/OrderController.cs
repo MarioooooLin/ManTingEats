@@ -52,7 +52,12 @@ public sealed class OrderController : Controller
         return View(new OrderIndexViewModel
         {
             OpenOrders = openOrders,
-            PendingPrintCounts = await PendingPrintCountsAsync(openOrders)
+            PendingPrintCounts = await PendingPrintCountsAsync(openOrders),
+            // 空單（v48）：未結帳且沒有任何品項，一次查詢取得，列表標「空單」並可直接取消
+            EmptyOrderIds = (await _db.Orders
+                .Where(o => o.Status == OrderStatus.Open && !o.Items.Any())
+                .Select(o => o.Id)
+                .ToListAsync()).ToHashSet()
         });
     }
 
@@ -368,6 +373,8 @@ public sealed class OrderController : Controller
         }
 
         var summary = $"已送出 {newItems.Sum(i => i.Quantity)} 份";
+        // 送出被擋時保留清單（v48）：只有存檔成功才通知頁面清掉這個分頁暫存的「本次點餐」
+        TempData["CartAccepted"] = true;
         if (IsPhoneRequest)
         {
             TempData["Success"] = $"{summary}，請到 iPad 按「確認訂單」出單。";
@@ -553,10 +560,9 @@ public sealed class OrderController : Controller
         else
         {
             // 定案決議：只要不是成功一律視為未出單，由店長處理印表機後人工重印（v5 第 6 節）
-            var reason = string.IsNullOrWhiteSpace(printMessage) ? $"代碼 {printCode}" : printMessage;
-            TempData["Warning"] = isReprint
-                ? $"⬆ 補印失敗（{reason}），請確認印表機後再按「補印出單」。"
-                : $"⬆ 出單失敗（{reason}），請確認印表機（紙張、電源、USB）後重新按「確認訂單」。";
+            // 失敗說明改中文並顯示在按鈕旁（v48）；原始代碼與訊息已寫入上方日誌
+            TempData["PrintFailure"] = PrintFailureMessage.For(printCode, isReprint);
+            TempData["PrintFailureIsReprint"] = isReprint;   // 供畫面決定紅框放哪顆按鈕上方，不靠訊息文字判斷
         }
 
         return RedirectToAction(nameof(Details), new { id = orderId });
@@ -692,7 +698,7 @@ public sealed class OrderController : Controller
 
     [HttpPost]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> CancelPendingItems(int orderId)
+    public async Task<IActionResult> CancelPendingItems(int orderId, bool expectEmpty = false)
     {
         var order = await _db.Orders
             .Include(o => o.Items)
@@ -715,6 +721,13 @@ public sealed class OrderController : Controller
         if (order.Items.Any(i => i.SentToKitchen))
         {
             TempData["Error"] = "訂單已出單，無法取消；整張訂單請使用「作廢」，個別待出單品項請逐項移除。";
+            return RedirectToAction(nameof(Details), new { id = orderId });
+        }
+
+        // 列表頁以「空單」取消時帶 expectEmpty（v48）：列表過時、另一台剛加了品項，不可連同新品項一起刪掉，導回該單確認
+        if (expectEmpty && order.Items.Any())
+        {
+            TempData["Error"] = "這張單剛加了品項，請點進去確認。";
             return RedirectToAction(nameof(Details), new { id = orderId });
         }
 
@@ -1068,11 +1081,15 @@ public sealed class OrderController : Controller
             LogConcurrencyConflict(id, nameof(Checkout));
             return ConcurrencyConflict(id);
         }
-        // 找零放在成功訊息中，店長找錢時可再看一次
-        var discountText = order.DiscountAmount > 0 ? $"（折扣 ${order.DiscountAmount:F0}，應收 ${amountDue:F0}）" : string.Empty;
-        TempData["Success"] = $"結帳完成{discountText}，收 ${receivedAmount!.Value:F0}，找零 ${receivedAmount.Value - amountDue:F0}。";
+        // 結帳後回點餐頁（v48）：大字顯示單號與找零，店長找錢時看得清楚，也方便接著開下一張單
+        TempData["CheckedOutOrderNumber"] = OrderNumberText.Format(order, TaipeiTime.BusinessToday);
+        TempData["CheckedOutChange"] = (receivedAmount!.Value - amountDue).ToString("F0");
+        if (order.DiscountAmount > 0)
+        {
+            TempData["CheckedOutDiscountNote"] = $"折扣 ${order.DiscountAmount:F0}，應收 ${amountDue:F0}";
+        }
 
-        return RedirectToAction(nameof(Details), new { id });
+        return RedirectToAction(nameof(Index));
     }
 
     [HttpPost]

@@ -1,29 +1,37 @@
 @model ManTingEats.ViewComponents.MobileOrderAlertViewModel
 @* 全站手機點單提醒（v44.1）：容器一律輸出，沒有待確認時隱藏；輪詢發現張數增加時加 flash class 吸引注意。
    不提供關閉按鈕，處理完（確認或刪除）才會消失，避免關掉後漏單。
-   v44.2：提示音（Web Audio 合成，不用音檔；開啟狀態只存頁面記憶體）、點餐頁佇列部分更新、卡片倒數 *@
-<a asp-controller="Order" asp-action="Index" asp-fragment="mobile-queue" id="mobileOrderAlert"
-   class="alert alert-warning mobile-order-alert d-flex align-items-center gap-2 text-decoration-none fw-bold@(Model.Count > 0 ? "" : " d-none")"
-   role="alert" data-count="@Model.Count" data-count-url="@Url.Action("Count", "MobileQueue")" data-queue-url="@Url.Action("Queue", "MobileQueue")">
-    <span>📱 手機點單 <span id="mobileOrderAlertCount">@Model.Count</span> 張待確認</span>
-    <span class="small fw-normal">點此處理</span>
-</a>
-@* 提示音控制項（v44.2，Ruling 9）：有金鑰才輸出。獨立於上面的連結（按鈕不能放進 <a>）。
-   count=0 且未開啟：低調的「開啟提示音」；count>0 且未開啟：醒目的「🔇 提示音未開啟，點此開啟」；已開啟：「🔔 提示音已開啟」常駐。
-   v47：低調按鈕只在點餐頁（IsOrderPage）顯示；其他頁 count=0 時整個控制項隱藏，有待確認點單才出現醒目 🔇，已開啟則顯示標示 *@
-@if (Model.HasKey)
-{
-    <div id="mobileOrderSoundBar" class="mb-2@(!Model.IsOrderPage && Model.Count == 0 ? " d-none" : "")" data-order-page="@(Model.IsOrderPage ? "true" : "false")">
-        <button type="button" id="mobileOrderSoundBtn"
-                class="alert alert-danger mobile-order-alert w-100 text-start fw-bold border-danger@(Model.Count > 0 ? "" : " d-none")">
-            🔇 提示音未開啟，點此開啟
-        </button>
-        <button type="button" id="mobileOrderSoundBtnQuiet"
-                class="btn btn-outline-secondary btn-sm@(Model.Count > 0 || !Model.IsOrderPage ? " d-none" : "")">開啟提示音</button>
-        <span id="mobileOrderSoundOn" class="small text-muted d-none">🔔 提示音已開啟</span>
-        <span id="mobileOrderSoundError" class="small text-danger ms-2 d-none" role="alert"></span>
-    </div>
-}
+   v44.2：提示音（Web Audio 合成，不用音檔；開啟狀態只存頁面記憶體）、點餐頁佇列部分更新、卡片倒數
+   v48：從內容區上方移到選單列（_Layout 在 .navbar-collapse 之外呼叫），徽章與提示音改成 44px 小按鈕，出現／消失不再推動版面；
+   「待確認」字樣只在 576～991px（選單收合、空間夠）顯示；≥992px 選單列保留寬度只容得下「📱 N」，手機也只顯示「📱 N」 *@
+<div class="navbar-order-alert">
+    <a asp-controller="Order" asp-action="Index" asp-fragment="mobile-queue" id="mobileOrderAlert"
+       class="mobile-order-badge text-decoration-none fw-bold@(Model.Count > 0 ? "" : " d-none")"
+       role="alert" title="手機點單待確認，點此處理"
+       data-count="@Model.Count" data-count-url="@Url.Action("Count", "MobileQueue")" data-queue-url="@Url.Action("Queue", "MobileQueue")">
+        <span aria-hidden="true">📱</span><span class="visually-hidden">手機點單</span>
+        <span id="mobileOrderAlertCount">@Model.Count</span><span class="mobile-order-badge-label d-none d-sm-inline d-lg-none" aria-hidden="true">待確認</span><span class="visually-hidden">張待確認</span>
+    </a>
+    @* 提示音控制項（v44.2，Ruling 9）：有金鑰才輸出。獨立於上面的連結（按鈕不能放進 <a>）。
+       count=0 且未開啟：低調的灰色外框 🔇 開啟按鈕（不用 🔈，避免看成已開啟）；count>0 且未開啟：醒目的紅色 🔇；已開啟：🔔 常駐。
+       v47：低調按鈕只在點餐頁（IsOrderPage）顯示；其他頁 count=0 時整個控制項隱藏，有待確認點單才出現醒目 🔇，已開啟則顯示標示
+       v48：三種狀態改為 44px 圖示按鈕；錯誤訊息改為固定位置的浮動提示，不佔選單列寬度 *@
+    @if (Model.HasKey)
+    {
+        <div id="mobileOrderSoundBar" class="d-flex align-items-center@(!Model.IsOrderPage && Model.Count == 0 ? " d-none" : "")" data-order-page="@(Model.IsOrderPage ? "true" : "false")">
+            <button type="button" id="mobileOrderSoundBtn"
+                    class="btn btn-danger mobile-order-icon-btn@(Model.Count > 0 ? "" : " d-none")"
+                    title="提示音未開啟，點此開啟" aria-label="提示音未開啟，點此開啟">🔇</button>
+            <button type="button" id="mobileOrderSoundBtnQuiet"
+                    class="btn btn-outline-secondary mobile-order-icon-btn@(Model.Count > 0 || !Model.IsOrderPage ? " d-none" : "")"
+                    title="開啟提示音" aria-label="開啟提示音">🔇</button>
+            <span id="mobileOrderSoundOn" class="mobile-order-icon-btn mobile-order-sound-on d-none" title="提示音已開啟">
+                <span aria-hidden="true">🔔</span><span class="visually-hidden">提示音已開啟</span>
+            </span>
+            <span id="mobileOrderSoundError" class="mobile-order-sound-error small text-danger d-none" role="alert"></span>
+        </div>
+    }
+</div>
 <script>
     (function () {
         var alertBox = document.getElementById('mobileOrderAlert');
@@ -99,13 +107,17 @@
             // 低調按鈕只在點餐頁；其他頁 0 張時整個控制項隱藏（醒目 🔇 本來就只在 last > 0 才顯示）
             soundBtnQuiet.classList.toggle('d-none', !isOrderPage || last > 0 || soundOn);
             soundOnTag.classList.toggle('d-none', !soundOn);
-            // 非點餐頁 0 張時整個提示音區隱藏（含 🔔 標示、錯誤訊息與 mb-2 留白）；soundOn 狀態保留，張數回升時恢復顯示
+            // 非點餐頁 0 張時整個提示音區隱藏（含 🔔 標示與錯誤訊息）；soundOn 狀態保留，張數回升時恢復顯示
             if (soundBar) soundBar.classList.toggle('d-none', !isOrderPage && last === 0);
         }
 
+        // v48：錯誤訊息是浮在畫面上的提示，會蓋住內容，6 秒後自動收起（再按一次開啟時也會先收起）
+        var soundErrorTimer = null;
         function showSoundError(message) {
             soundError.textContent = message;
             soundError.classList.remove('d-none');
+            clearTimeout(soundErrorTimer);
+            soundErrorTimer = setTimeout(function () { soundError.classList.add('d-none'); }, 6000);
         }
 
         function enableSound() {
@@ -158,6 +170,8 @@
         // ---- 點餐頁佇列區部分更新：取代 #mobile-queue，不整頁重載（重載會讓提示音狀態消失） ----
         function refreshQueue(target) {
             if (queueLoading) return;
+            // 有表單送出中（v48）：替換佇列區會拿掉送出中的表單與「處理中...」狀態，等下一輪輪詢再更新（queueCount 未更新，下一輪會補做）
+            if (document.querySelector('form[data-submitting="true"]')) return;
             queueLoading = true;
             fetch(queueUrl, { credentials: 'same-origin', headers: { 'Accept': 'text/html' } })
                 .then(function (r) { return r.ok ? r.text() : null; })

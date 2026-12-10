@@ -14,6 +14,9 @@ public sealed class OrderIndexViewModel
 
     /// <summary>未結帳訂單的待出單份數（訂單 ID → 份數），沒有待出單的不在其中（v14）。</summary>
     public IReadOnlyDictionary<int, int> PendingPrintCounts { get; init; } = new Dictionary<int, int>();
+
+    /// <summary>未結帳且沒有任何品項的空單 ID（v48），列表標「空單」並可直接取消。</summary>
+    public IReadOnlySet<int> EmptyOrderIds { get; init; } = new HashSet<int>();
 }
 
 /// <summary>訂單查詢頁（v35 從訂單頁拆出）。</summary>

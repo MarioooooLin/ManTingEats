@@ -525,6 +525,20 @@ body {
   .menu-item-card.tap-flash { animation: none; }
 }
 
+/* 剛加入的清單列標亮（v48）：背景淡出約 1 秒，讓店員看到加到哪一列 */
+.cart-line.cart-line-flash {
+  animation: cart-line-flash 1s ease-out;
+}
+
+@keyframes cart-line-flash {
+  0% { background-color: var(--bs-warning-bg-subtle, #fff3cd); }
+  100% { background-color: transparent; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cart-line.cart-line-flash { animation: none; }
+}
+
 .cart-line .cart-line-remove {
   padding-left: .25rem;
   padding-right: .25rem;
@@ -587,6 +601,17 @@ body {
     overflow-y: auto;
     overscroll-behavior: contain;
     padding: 2px;
+  }
+
+  /* 送出區固定在右側面板可視範圍底部（v48）：sticky 在面板自己的捲動框內，
+     送出前清單再長也按得到；捲到下方的「確認訂單」等卡片時，送出區隨「本次點餐」卡片捲走而讓出 */
+  .cart-submit-bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    padding-top: .5rem;
+    background-color: var(--bs-card-bg, var(--bs-body-bg));
+    border-top: 1px solid var(--bs-border-color);
   }
 }
 
@@ -1169,10 +1194,21 @@ tr.row-link > td {
     display: none;
   }
 
-  /* 1024px 寬（較舊 iPad 橫放）時 .9rem 留白需 1029px 會擠成兩行，此區間縮為 .75rem（實測需 991px） */
+  /* 1024px 寬（較舊 iPad 橫放）時 .9rem 留白需 1029px 會擠成兩行，此區間縮為 .75rem（實測需 991px）
+     v48：選單列右側多了手機點單徽章與提示音按鈕（保留 106px），再縮為 .5rem、間距 2px、標誌右距 .25rem，
+     約省下 92px（4 字選項 6 個與員工餐、使用者各 8px，間距 16px，標誌 12px；2 字選項受 64px 最小寬度限制不變）；
+     1024px 預算：原餘裕約 33 + 92 = 125px，扣提醒群組 106px（左距 0）約剩 19px（估算，以實測為準） */
   .navbar-expand-lg .navbar-nav .nav-link {
-    padding-left: .75rem;
-    padding-right: .75rem;
+    padding-left: .5rem;
+    padding-right: .5rem;
+  }
+
+  .navbar-nav {
+    gap: 2px;
+  }
+
+  .navbar-brand {
+    margin-right: .25rem;
   }
 }
 
@@ -1189,10 +1225,80 @@ tr.row-link > td {
   }
 }
 
-/* 手機點單（v44.1）：全站提醒條與佇列按鈕，觸控目標 44px 以上 */
-.mobile-order-alert {
-  min-height: 48px;
+/* 手機點單（v44.1）：全站提醒與佇列按鈕，觸控目標 44px 以上
+   v48：提醒改放選單列（.navbar-collapse 之外）：收合時靠在 ☰ 旁；展開（≥992px）時排在選單最右邊並固定保留寬度，
+   徽章與提示音按鈕出現、消失時選單項目不左右移動；按鈕高 44px 不超過選單項目（48px）與 ☰（48px），選單列高度不變 */
+.navbar-order-alert {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  margin-left: auto;
+  margin-right: .5rem;
+}
+
+@media (min-width: 992px) {
+  .navbar-order-alert {
+    order: 1;
+    /* 2 位數徽章約 55px（📱 約 20、間距 3、數字約 18、留白 12、框線 2）+ 間距 4 + 按鈕 44 ≈ 103px，保留 106px，3 位數以上才會超出；
+       ≥992px「待確認」字樣一律不顯示，寬度不會再增加。左距 0：右側使用者按鈕本身有 .5rem 留白，視覺上已隔開 */
+    min-width: 106px;
+    justify-content: flex-end;
+    margin-left: 0;
+    margin-right: 0;
+  }
+}
+
+/* 手機（<576px）：標誌（🐶🐱 約 48 + 間距 6 + ManTingEats 約 125 + 右距 16 ≈ 195px）＋提醒群組（2 位數約 103 + 右距 8）＋ ☰ 48
+   ≈ 354px，超過 375px 寬扣左右留白 24 後的 351px，☰ 會換行；此寬度只留圖示，省下約 131px */
+@media (max-width: 575.98px) {
+  .navbar-brand-text {
+    display: none;
+  }
+}
+
+.mobile-order-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .2rem;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 .375rem;
+  border: 1px solid var(--bs-warning-border-subtle);
+  border-radius: .5rem;
+  background-color: var(--bs-warning-bg-subtle);
   color: #664d03;
+  white-space: nowrap;
+}
+
+.mobile-order-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.mobile-order-sound-on {
+  opacity: .75;
+}
+
+/* 開啟失敗訊息浮在選單列下方，不佔版面 */
+.mobile-order-sound-error {
+  position: fixed;
+  top: 4.5rem;
+  right: 1rem;
+  z-index: 1090;
+  max-width: calc(100vw - 2rem);
+  padding: .5rem .75rem;
+  background-color: var(--bs-body-bg);
+  border: 1px solid var(--bs-danger-border-subtle);
+  border-radius: .5rem;
+  box-shadow: var(--bs-box-shadow);
 }
 
 .mobile-order-alert-flash {

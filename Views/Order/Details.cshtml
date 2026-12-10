@@ -13,6 +13,21 @@
     };
     var channelBadgeClass = order.Channel == OrderChannel.DineIn ? "badge-soft-primary" : "badge-soft-info";
 
+    // 出單失敗說明（v48）：紅框顯示在對應按鈕正上方；TempData 只讀一次，三個位置只會有一處輸出。
+    // 對應按鈕此刻不存在時（例如另一台已出完單、沒有待出單了），退到頁面上方顯示，訊息才不會遺失
+    var printFailure = TempData["PrintFailure"] as string;
+    var printFailureIsReprint = TempData["PrintFailureIsReprint"] is true;
+    var confirmButtonShown = order.Status == OrderStatus.Open && !Model.IsPhone && order.Items.Any(i => !i.IsPrinted);
+    var reprintButtonShown = order.Status != OrderStatus.Voided;
+    var printFailureAtConfirm = printFailure is not null && !printFailureIsReprint && confirmButtonShown;
+    var printFailureAtReprint = printFailure is not null && printFailureIsReprint && reprintButtonShown;
+    var printFailureAtTop = printFailure is not null && !printFailureAtConfirm && !printFailureAtReprint;
+
+    // 送出被擋時保留清單（v48）：在此一律讀掉 CartAccepted，清單區塊沒顯示時也不會留到下一次載入；
+    // Error 只 Peek，訊息仍由 _StatusMessage 顯示
+    var cartAccepted = TempData["CartAccepted"] is true;
+    var hasError = TempData.Peek("Error") is string;
+
     // 改單待出的品項（v46）以小字顯示廚房手上的原內容，店員對照改了什麼；快照解析不了時不顯示，不影響整頁
     static string? OriginalText(ManTingEats.Models.Entities.OrderItem item)
     {
@@ -60,6 +75,10 @@
     <span class="badge @badgeClass fs-6">@order.Status.ToDisplayText()</span>
 </div>
 <div class="alert alert-danger d-none" id="channelError" role="alert"></div>
+@if (printFailureAtTop)
+{
+    <div class="alert alert-danger" role="alert">@printFailure</div>
+}
 @if (order.Status == OrderStatus.Open)
 {
     @await Html.PartialAsync("_PageHelp", new[]
@@ -73,7 +92,7 @@
         "標有<strong>限內用</strong>的品項（例如啤酒）外帶單不能點，卡片按不下去；客人要點請先按<strong>改內用</strong>。單裡有限內用品項時不能改外帶，要先移除該品項。",
         "已送出的品項要改份數、辣度、加料或備註：在下方明細按<strong>修改</strong>，改好按<strong>儲存修改</strong>。已出單的會自動印一張<strong>改單</strong>給廚房；改單沒印出來前不能結帳。不要了請按<strong>移除</strong>。",
         "點錯或客人不要的品項，在下方明細按<strong>移除</strong>，金額會自動扣掉；已出單的請先確認廚房做了沒。最後一道已出單的品項不能移除，整張不要就<strong>作廢</strong>。",
-        "結帳：按<strong>結帳</strong>，收剛好就按<strong>收剛好，直接結帳</strong>；要找零就輸入收款金額，要打折、抹零就按<strong>給折扣</strong>。"
+        "結帳：按<strong>結帳</strong>，收剛好就按<strong>收剛好，直接結帳</strong>；要找零就輸入收款金額，要打折、抹零就按<strong>給折扣</strong>。結帳完成會回到點餐頁，上方大字顯示<strong>找零</strong>。"
     })
 }
 
@@ -227,20 +246,28 @@
                     <div class="card mb-3">
                         <div class="card-body">
                             <h6 class="fw-bold">本次點餐（尚未送出）</h6>
+                            @* 還原暫存清單的提示（v48）：放在清單區塊外，清單為空（送出結果不明、品項全數下架）時也看得到 *@
+                            <div id="cartRestoreNotice" class="small mb-2" hidden></div>
                             <p class="text-muted mb-0" id="cartEmptyHint">點選菜單品項加入清單，選完一次送出。</p>
                             <div id="cartSection" hidden>
                                 @* 限內用提示（v47）：內用時加進清單的限內用品項，改外帶後仍留在清單，提示店員移除或改回內用 *@
-                                <div id="cartDineInOnlyWarning" class="text-danger small mb-2" hidden></div>
                                 <div id="cartList" class="list-group mb-2"></div>
-                                <div id="cartLimitWarning" class="text-danger small mb-2" hidden></div>
-                                <form asp-action="AddItems" method="post" id="cartForm"
-                                      data-channel="@order.Channel"
-                                      data-pending-count="@pendingCount" data-max-pending="@ManTingEats.Models.Commands.OrderLimits.MaxPendingItems"
-                                      data-max-quantity="@ManTingEats.Models.Commands.OrderLimits.MaxQuantity"
-                                      data-submit-label="@(Model.IsPhone ? "送出" : "送出並出單")">
-                                    <input type="hidden" name="orderId" value="@order.Id" />
-                                    <button type="submit" class="btn btn-primary btn-lg btn-touch w-100" id="cartSubmit">送出</button>
-                                </form>
+                                @* 送出區（v48）：≥992px 固定在右側面板可視範圍底部（site.css .cart-submit-bar），清單再長也按得到送出 *@
+                                <div class="cart-submit-bar">
+                                    <div id="cartDineInOnlyWarning" class="text-danger small mb-2" hidden></div>
+                                    <div id="cartLimitWarning" class="text-danger small mb-2" hidden></div>
+                                    <form asp-action="AddItems" method="post" id="cartForm"
+                                          data-channel="@order.Channel"
+                                          data-pending-count="@pendingCount" data-max-pending="@ManTingEats.Models.Commands.OrderLimits.MaxPendingItems"
+                                          data-max-quantity="@ManTingEats.Models.Commands.OrderLimits.MaxQuantity"
+                                          data-submit-label="@(Model.IsPhone ? "送出" : "送出並出單")"
+                                          data-cart-accepted="@cartAccepted.ToString().ToLowerInvariant()"
+                                          data-order-open="@((order.Status == OrderStatus.Open).ToString().ToLowerInvariant())"
+                                          data-has-error="@hasError.ToString().ToLowerInvariant()">
+                                        <input type="hidden" name="orderId" value="@order.Id" />
+                                        <button type="submit" class="btn btn-primary btn-lg btn-touch w-100" id="cartSubmit">送出</button>
+                                    </form>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -257,6 +284,10 @@
                         else if (pendingCount > 0)
                         {
                             @* 送出即出單（v14）後，此按鈕用於出單失敗（印表機未連線、缺紙等）時重新出單，或手機點餐後在 iPad 出單 *@
+                            @if (printFailureAtConfirm)
+                            {
+                                <div class="alert alert-danger mb-2" role="alert" data-print-failure-scroll>@printFailure</div>
+                            }
                             <form asp-action="ConfirmPrint" method="post" id="confirmPrintForm"
                                   data-auto-print="@((TempData["AutoPrint"] is true).ToString().ToLowerInvariant())">
                                 <input type="hidden" name="orderId" value="@order.Id" />
@@ -654,8 +685,12 @@
 
 <a asp-action="Index" class="btn btn-outline-secondary mt-4">回訂單列表</a>
 
-@if (order.Status != OrderStatus.Voided)
+@if (reprintButtonShown)
 {
+    @if (printFailureAtReprint)
+    {
+        <div class="alert alert-danger mt-4 mb-0" role="alert" data-print-failure-scroll>@printFailure</div>
+    }
     <form asp-action="Reprint" asp-route-id="@order.Id" method="post" class="d-inline">
         <button type="submit" class="btn btn-outline-secondary mt-4">補印出單</button>
     </form>
@@ -921,7 +956,7 @@
                     form.submit();
                 }
             });
-            // 防止連點送出兩次：第二次會因訂單已結帳而顯示錯誤，蓋掉含找零的成功訊息
+            // 防止連點送出兩次：第二次會因訂單已結帳而顯示錯誤
             form.addEventListener('submit', function () {
                 confirmButton.disabled = true;
                 exactButton.disabled = true;
@@ -945,6 +980,45 @@
         var cartForm = document.getElementById('cartForm');
         var cart = [];              // 每列：{ menuItemId, name, price, customized, quantity, note, spiceLevel, addOns: [{ id, name, price, qty }] }
         var cartSubmitting = false; // 送出時不再跳「尚未送出」提醒
+
+        // ── 送出被擋時保留清單（v48）：清單同步暫存在這個分頁的 sessionStorage，以訂單編號區分 ──
+        // 值：{ savedAt, lines, submittedAt?, uncertain? }；sessionStorage 不可用（無痕模式等）時當作沒有暫存，點餐照常
+        var CART_STORAGE_KEY = 'mte-cart-@(order.Id)';
+        var CART_STORAGE_TTL = 3 * 60 * 60 * 1000;
+
+        function readStoredCart() {
+            try {
+                var stored = JSON.parse(sessionStorage.getItem(CART_STORAGE_KEY));
+                return stored && Array.isArray(stored.lines) ? stored : null;
+            } catch (e) {
+                return null;
+            }
+        }
+
+        function writeStoredCart(value) {
+            try {
+                sessionStorage.setItem(CART_STORAGE_KEY, JSON.stringify(value));
+            } catch (e) {
+                // 暫存只是輔助，寫不進去時清單仍在頁面上，不影響送出
+            }
+        }
+
+        function removeStoredCart() {
+            try {
+                sessionStorage.removeItem(CART_STORAGE_KEY);
+            } catch (e) {
+                // 同上：無法存取 sessionStorage 時本來就沒有暫存可刪
+            }
+        }
+
+        // 每次清單變動都經過 renderCart（備註輸入另外呼叫）；清單空了就刪掉暫存
+        function saveCart() {
+            if (cart.length === 0) {
+                removeStoredCart();
+            } else {
+                writeStoredCart({ savedAt: Date.now(), lines: cart });
+            }
+        }
 
         // ── 常用備註快選（v20）：選項由店長在菜單管理設定（v21），依品項分類顯示「共用＋該分類專屬」 ──
         var QUICK_NOTES_BY_CATEGORY = @Json.Serialize(Model.QuickNotesByCategory);
@@ -1022,6 +1096,10 @@
             line.addOns.forEach(function (a) { perServing += a.price * a.qty; });
             return perServing * line.quantity;
         }
+
+        // 剛加入（新列或合併份數）的清單列（v48）：renderCart 重建 DOM 後捲到該列並標亮一次；
+        // 只有「加入」路徑設定，改份數、改備註、刪除、還原暫存、修改清單列都不設定
+        var flashLine = null;
 
         function simpleLine(menuItemId) {
             return cart.find(function (l) { return !l.customized && l.menuItemId === menuItemId; });
@@ -1127,8 +1205,9 @@
                 note.placeholder = '其他備註（選填）';
                 note.className = 'form-control mt-2';
                 note.value = line.note;
-                note.addEventListener('input', function () { line.note = note.value; refreshNoteText(); });
-                var quickNotes = createQuickNoteButtons(note, function () { line.note = note.value; refreshNoteText(); }, quickNotesFor(line.menuItemId));
+                // 備註就地修改不經過 renderCart，另外存一次暫存（v48）
+                note.addEventListener('input', function () { line.note = note.value; refreshNoteText(); saveCart(); });
+                var quickNotes = createQuickNoteButtons(note, function () { line.note = note.value; refreshNoteText(); saveCart(); }, quickNotesFor(line.menuItemId));
                 noteEditor.append(quickNotes.element, note);
                 noteToggle.addEventListener('click', function () {
                     // noteOpen 只記在瀏覽器的清單列上，不會送到後端；清單重繪（改份數等）後仍維持展開狀態
@@ -1200,6 +1279,23 @@
             submit.textContent = cartForm.dataset.submitLabel + ' ' + servings + ' 份（$' + total.toFixed(0) + '）';
             document.getElementById('cartSection').hidden = cart.length === 0;
             document.getElementById('cartEmptyHint').hidden = cart.length > 0;
+            saveCart();
+
+            // 剛加入的列捲進清單可視範圍並標亮（v48）；cartSection 顯示後才捲動，且只觸發一次
+            var flashIndex = flashLine ? cart.indexOf(flashLine) : -1;
+            flashLine = null;
+            if (flashIndex >= 0 && list.children[flashIndex]) {
+                var flashRow = list.children[flashIndex];
+                // 只在橫放（≥992px，右側面板自己捲動）捲動；直放、手機清單在菜單下方，捲動會把整頁拉離菜單
+                if (window.matchMedia('(min-width: 992px)').matches) {
+                    // 留出固定送出區的實際高度（警告顯示與否、換行都會改變），新列才不會被蓋住
+                    var submitBar = document.querySelector('.cart-submit-bar');
+                    flashRow.style.scrollMarginBottom = (submitBar ? submitBar.offsetHeight : 0) + 8 + 'px';
+                    flashRow.scrollIntoView({ block: 'nearest' });
+                }
+                flashRow.classList.add('cart-line-flash');
+                setTimeout(function () { flashRow.classList.remove('cart-line-flash'); }, 1000);
+            }
         }
 
         // 品項編號快速輸入（v35）：「12」加 1 份、「12*2」（或 12x2、12 2）加 2 份；沿用點卡片的流程，
@@ -1262,12 +1358,15 @@
                     var id = parseInt(this.dataset.id, 10);
                     var line = simpleLine(id);
                     if (line) {
+                        flashLine = line;
                         changeQuantity(line, 1);
                     } else {
-                        cart.push({
+                        var added = {
                             menuItemId: id, name: this.dataset.name, price: parseFloat(this.dataset.price),
                             customized: false, quantity: 1, note: '', spiceLevel: null, addOns: []
-                        });
+                        };
+                        cart.push(added);
+                        flashLine = added;
                         renderCart();
                     }
                 }
@@ -1642,9 +1741,11 @@
             }
             var same = cart.find(function (l) { return l.customized && settings(l) === settings(line); });
             if (same) {
+                flashLine = same;
                 changeQuantity(same, line.quantity);
             } else {
                 cart.push(line);
+                flashLine = line;
                 renderCart();
             }
             bootstrap.Offcanvas.getOrCreateInstance(document.getElementById('customizeItemPanel')).hide();
@@ -1679,7 +1780,105 @@
                 });
             });
             cartSubmitting = true;
+            // 送出時不刪暫存（v48）：成功與否由伺服器的 CartAccepted 決定；記下送出時間，
+            // 回到本頁既沒有 CartAccepted 也沒有錯誤訊息時，代表送出結果不明（例如網路中斷），不可默默還原
+            writeStoredCart({ savedAt: Date.now(), lines: cart, submittedAt: Date.now() });
         });
+
+        // 取消訂單等會丟掉清單的表單（data-discards-cart）確定送出時，一併刪掉暫存（v48）；
+        // 行內 onsubmit 按「取消」時已 preventDefault，不刪
+        document.querySelectorAll('form[data-discards-cart]').forEach(function (form) {
+            form.addEventListener('submit', function (event) {
+                if (!event.defaultPrevented) {
+                    removeStoredCart();
+                }
+            });
+        });
+
+        // 載入時還原暫存清單（v48）：送出被擋、重新整理、點到別頁再回來
+        (function restoreStoredCart() {
+            // 沒有清單區塊 = 訂單已結帳／作廢，或菜單上已無任何品項（暫存的品項也都會被當成下架移除）
+            if (!cartForm || cartForm.dataset.cartAccepted === 'true' || cartForm.dataset.orderOpen !== 'true') {
+                removeStoredCart();
+                return;
+            }
+            var stored = readStoredCart();
+            if (!stored) {
+                return;
+            }
+            if (!(Date.now() - stored.savedAt <= CART_STORAGE_TTL)) {
+                removeStoredCart();
+                return;
+            }
+
+            var notice = document.getElementById('cartRestoreNotice');
+            function showNotice(className, lines) {
+                notice.className = className;
+                notice.replaceChildren();
+                lines.forEach(function (text) {
+                    var div = document.createElement('div');
+                    div.textContent = text;
+                    notice.appendChild(div);
+                });
+                notice.hidden = false;
+            }
+
+            // 逐列檢查是否仍在菜單上；下架的不還原、收集品名提示。單價以目前菜單為準（後端也以目前價格計）
+            function validLines() {
+                var removedNames = [];
+                var kept = stored.lines.filter(function (line) {
+                    // 暫存格式不合（menuItemId 非整數）視同無效丟棄，避免組選擇器丟例外中斷整段腳本（v48）
+                    if (!line || !Number.isInteger(Number(line.menuItemId))) {
+                        return false;
+                    }
+                    var card = document.querySelector('.menu-item-card[data-id="' + line.menuItemId + '"]');
+                    if (!card) {
+                        if (removedNames.indexOf(line.name) === -1) {
+                            removedNames.push(line.name);
+                        }
+                        return false;
+                    }
+                    line.price = parseFloat(card.dataset.price);
+                    return true;
+                });
+                return { kept: kept, removedNames: removedNames };
+            }
+
+            function restore(message) {
+                var result = validLines();
+                Array.prototype.push.apply(cart, result.kept);
+                var lines = [];
+                if (result.kept.length > 0) {
+                    lines.push(message);
+                }
+                if (result.removedNames.length > 0) {
+                    lines.push(result.removedNames.join('、') + '已下架，已從清單移除');
+                }
+                if (lines.length > 0) {
+                    showNotice('text-success small mb-2', lines);
+                }
+                // renderCart 會依 v47 限內用、待出單上限規則標示與停用送出，並以還原後的清單重寫暫存（不含 submittedAt）
+                renderCart();
+            }
+
+            var hasError = cartForm.dataset.hasError === 'true';
+            if (stored.uncertain || (stored.submittedAt && !hasError)) {
+                // 送出結果不明：伺服器可能已收到，默默還原會造成重複點餐。不自動放回清單，請店員核對已點品項後自行決定
+                writeStoredCart({ savedAt: stored.savedAt, lines: stored.lines, submittedAt: stored.submittedAt, uncertain: true });
+                showNotice('alert alert-warning py-2 small mb-2',
+                    ['上次送出未確認是否成功，請先核對訂單已點品項；確定沒有送到，再按「還原清單」。']);
+                var restoreButton = document.createElement('button');
+                restoreButton.type = 'button';
+                restoreButton.className = 'btn btn-outline-secondary btn-sm mt-2';
+                restoreButton.textContent = '還原清單';
+                restoreButton.addEventListener('click', function () {
+                    restore('已還原上次未送出的清單');
+                });
+                notice.appendChild(restoreButton);
+                return;
+            }
+            restore(stored.submittedAt && hasError ? '清單已保留，請修正後再送出' : '已還原上次未送出的清單');
+        })();
 
         // 送出即出單（v14）：AddItems 成功後導回本頁並帶自動出單標記，直接送出「確認訂單」開啟 PassPRNT
         // 標記存在 TempData、讀一次即消失，重新整理不會再出一次；手機不會輸出此表單
@@ -1691,10 +1890,21 @@
             confirmPrintForm.submit();
         }
 
+        // 出單失敗紅框在「確認訂單」或「補印」按鈕旁（v48）：直放時在整份菜單下方、補印在頁尾，導回時畫面停在頁首看不到，
+        // 不在可視範圍內就捲到畫面中央；頁首那一處不標 data-print-failure-scroll，不捲動。失敗時不會帶自動出單標記
+        var printFailureAlert = document.querySelector('[data-print-failure-scroll]');
+        if (printFailureAlert && !(confirmPrintForm && confirmPrintForm.dataset.autoPrint === 'true')) {
+            var printFailureRect = printFailureAlert.getBoundingClientRect();
+            if (printFailureRect.top < 0 || printFailureRect.bottom > window.innerHeight) {
+                printFailureAlert.scrollIntoView({ block: 'center' });
+            }
+        }
+
         // 清單有內容時離開頁面的提醒：
         // 站內連結與其他表單（確認訂單、移除品項等）用 confirm 詢問，iPad Safari 也有效；
         // 重新整理、關閉分頁則靠 beforeunload（iPad Safari 不一定會跳出，屬瀏覽器限制）
-        var leaveMessage = '本次點餐清單尚未送出，離開後清單會消失。確定要離開？';
+        // 同分頁回到這張單會還原暫存清單（v48），提醒文字不再說清單會消失
+        var leaveMessage = '本次點餐清單尚未送出，回到這張單時會還原。確定要離開？';
         // 已在上面的確認框按「確定」時，接著離開頁面不再觸發 beforeunload 的第二次詢問（v35：原本會連跳兩次）
         var leaveConfirmed = false;
         function confirmLeave() {

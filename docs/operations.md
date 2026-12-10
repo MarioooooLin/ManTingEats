@@ -82,6 +82,8 @@ cd /opt/mantingeats && docker compose -f docker-compose.prod.yml ps && ls -lht b
 
    `build --pull`：建置網站映像前重新下載基底映像（`aspnet:10.0`、`sdk:10.0`）的最新修補版；只用 `up -d --build` 會沿用主機上已下載的舊基底映像，拿不到安全修補。資料庫與 Caddy 映像不在此更新，避免一起變動。
 
+   有店員看得到的變動（畫面、流程、按鈕）：部署前更新 `Views/Shared/_WhatsNew.cshtml` 的版本鍵 `WhatsNewVersion` 和內容，每台 iPad 才會再跳一次改版通知（只寫店員需要知道的變化）。
+
 4. 確認：`docker compose -f docker-compose.prod.yml ps` 三個服務都是 `Up`，再用瀏覽器登入看看。
 
    **v43.3 部署後**：抽查營業日回填是否正確：

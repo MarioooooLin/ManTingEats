@@ -20,39 +20,53 @@
     "客人報單號要加點或結帳：在<strong>單號</strong>輸入框打號碼按<strong>找單</strong>，或在下方<strong>未結帳</strong>（黃底）點那張單。",
     "內用吃完要結帳：直接按那張單右邊的<strong>結帳</strong>。",
     "需要記桌號時，才用右上角的<strong>指定桌號開單</strong>；查已結帳或以前的單用選單的<strong>訂單查詢</strong>。",
-    "內用出完單會回到這頁，上方大字顯示<strong>#單號 已出單</strong>；剛回來的 1.5 秒內<strong>內用</strong>、<strong>外帶</strong>按不下去，避免多點一下開出新單。",
+    "內用出完單會回到這頁，上方大字顯示<strong>#單號 已出單</strong>；結帳完成也會回到這頁，大字顯示<strong>#單號 已結帳　找零 $金額</strong>；剛回來的 1.5 秒內<strong>內用</strong>、<strong>外帶</strong>按不下去，避免多點一下開出新單。",
     "<strong>手機點單</strong>（顧客掃 QR Code 點的）要店員確認才成單：按<strong>確認並出單</strong>會建立訂單並直接出單；不受理就按<strong>刪除</strong>。",
     "刪除按鈕下方的封鎖選項預設都不勾，一般刪單（客人點錯、測試單）直接按<strong>刪除</strong>即可。判斷是惡作劇時，先勾<strong>刪除時一併封鎖這支手機</strong>再刪除：那支手機到隔天 06:00 前都不能再點（顧客看到「目前無法受理手機點餐，請洽櫃台」）。惡作劇的人換手機還一直來，才另外勾<strong>刪除時一併封鎖 IP</strong>（擋 1 小時）；同一電信基地台的其他客人可能一起被擋，平常不要勾。不小心封錯了，請店長到<strong>手機點餐</strong>頁的封鎖名單解除。",
     "手機點單卡片上的紅色提醒：<strong>這支手機今天被刪過單</strong>、<strong>同 IP 10 分鐘內多張</strong>（同一個網路來源短時間送了 3 張以上），金額超過 NT$2,000 會紅框加 ⚠。只是提醒多看一眼，可疑時先跟客人確認再出單；仍可照常確認。",
     "標<strong>加點 #N</strong> 的手機點單是內用客人從手機加點，確認後併入原本的 #N 號單（不開新單號）；標<strong>打包</strong>的那批品項，廚房單上會印「打包」。",
     "加點卡片若標<strong>原單已結帳</strong>或<strong>原單已作廢</strong>，表示原單已不能再加，按<strong>改開新單</strong>會把這批品項開成新的一張內用單（新單號）並出單，客人不必重點。",
     "手機外帶點單不能點標<strong>限內用</strong>的品項（例如啤酒），客人選外帶送出時就會被擋下；若店長在客人送出後才把品項改成限內用，按<strong>確認並出單</strong>會提示「已改為限內用」，請刪除此單並請客人到櫃台點餐。",
-    "手機點單要先按一次<strong>開啟提示音</strong>才會「叮」（iPad 規定要有操作才能出聲）：開店時（即使還沒有點單）可先點開啟；有待確認的單卻還沒開啟時，提醒列旁會出現醒目的<strong>🔇 提示音未開啟，點此開啟</strong>。開啟後新單進來立刻叮，之後只要還有待確認的單，每 30 秒叮一次。提示音在點餐頁開啟；其他頁沒有待確認點單時不顯示，有待確認點單時會出現🔇提醒。重新整理或換頁後要再按一次。",
+    "手機點單的提醒在畫面上方選單列：<strong>📱 數字</strong>是待確認的張數，點它跳到手機點單區。手機點單要先按一次提示音按鈕才會「叮」（iPad 規定要有操作才能出聲）：開店時（即使還沒有點單）可先點選單列灰框的 <strong>🔇</strong> 開啟；有待確認的單卻還沒開啟時，📱 旁會出現紅色的 <strong>🔇</strong>，點它開啟。開啟後顯示 <strong>🔔</strong>，新單進來立刻叮，之後只要還有待確認的單，每 30 秒叮一次。提示音在點餐頁開啟；其他頁沒有待確認點單時不顯示，有待確認點單時會出現🔇提醒。重新整理或換頁後要再按一次。",
     "手機點單內用 10 分鐘、外帶 20 分鐘沒確認會自動失效，卡片上的<strong>剩 N 分</strong>是倒數，剩 3 分鐘內變紅；開店時按<strong>開始受理</strong>，到隔天 06:00 自動停止；太忙或打烊可按<strong>停止受理</strong>，之後可再開始。"
 })
 
 @* 內用出完單回到這裡（v40）：大字顯示單號；一鍵開單先停用 1.5 秒，避免以為沒反應再點一下而多開一張單 *@
 @{
     var printedOrderNumber = TempData["PrintedOrderNumber"]?.ToString();
-    var createCooldown = printedOrderNumber is not null;
+    // 結帳完成回到這裡（v48）：大字顯示找零，並共用同一個 1.5 秒停用開單
+    var checkedOutOrderNumber = TempData["CheckedOutOrderNumber"]?.ToString();
+    var checkedOutChange = TempData["CheckedOutChange"]?.ToString();
+    var checkedOutDiscountNote = TempData["CheckedOutDiscountNote"]?.ToString();
+    var createCooldown = printedOrderNumber is not null || checkedOutOrderNumber is not null;
 }
-@if (createCooldown)
+@if (printedOrderNumber is not null)
 {
     <div class="alert alert-success printed-banner" role="status">
         <span class="printed-banner-number">#@printedOrderNumber</span> 已出單
+    </div>
+}
+@if (checkedOutOrderNumber is not null)
+{
+    <div class="alert alert-success printed-banner" role="status">
+        <span class="printed-banner-number">@checkedOutOrderNumber</span> 已結帳　找零 $@checkedOutChange
+        @if (checkedOutDiscountNote is not null)
+        {
+            <div class="fs-6 fw-normal">@checkedOutDiscountNote</div>
+        }
     </div>
 }
 
 @* 一鍵開單（v19）：店內沒有桌號安排，按一下就建單並進入點餐，客人以顧客聯上的單號辨識訂單 *@
 <div class="row g-3 mb-4">
     <div class="col-6">
-        <form asp-action="Create" method="post">
+        <form asp-action="Create" method="post" data-submit-once>
             <input type="hidden" name="Channel" value="@OrderChannel.DineIn" />
             <button type="submit" class="btn btn-primary btn-lg w-100 py-4 fs-3 fw-bold" disabled="@createCooldown" data-create-cooldown="@createCooldown">內用</button>
         </form>
     </div>
     <div class="col-6">
-        <form asp-action="Create" method="post">
+        <form asp-action="Create" method="post" data-submit-once>
             <input type="hidden" name="Channel" value="@OrderChannel.Takeout" />
             <button type="submit" class="btn btn-outline-primary border-2 btn-lg w-100 py-4 fs-3 fw-bold" disabled="@createCooldown" data-create-cooldown="@createCooldown">外帶</button>
         </form>
@@ -97,6 +111,7 @@ else
             var channelBadgeClass = order.Channel == OrderChannel.DineIn ? "badge-soft-primary" : "badge-soft-info";
             var isToday = order.CreatedAt >= todayStartUtc;
             var hasPending = Model.PendingPrintCounts.TryGetValue(order.Id, out var openPendingCount);
+            var isEmpty = Model.EmptyOrderIds.Contains(order.Id);
             @* 整列可點進訂單（stretched-link）；右側「結帳」按鈕疊在上層，內用吃完結帳少點一次（v35） *@
             <div class="list-group-item list-group-item-action open-order-item d-flex align-items-center gap-3 py-3 position-relative">
                 <a asp-action="Details" asp-route-id="@order.Id" class="stretched-link fs-2 fw-bold text-reset text-decoration-none" style="min-width: 3.5em;">@OrderNumberText.Format(order, TaipeiTime.BusinessToday)</a>
@@ -110,6 +125,10 @@ else
                     {
                         <span class="badge bg-danger fs-6 ms-1">待出單 @openPendingCount 份</span>
                     }
+                    @if (isEmpty)
+                    {
+                        <span class="badge bg-secondary fs-6 ms-1">空單</span>
+                    }
                     <span class="d-block small text-muted mt-1">
                         @* 以前營業日的單號會重複，標出日期避免和今天同號的單搞混 *@
                         @order.CreatedAt.ToLocalTime().ToString(isToday ? "HH:mm" : "yyyy-MM-dd HH:mm")
@@ -120,6 +139,16 @@ else
                 @if (!hasPending && order.TotalAmount > 0)
                 {
                     <a asp-action="StartCheckout" asp-route-id="@order.Id" class="btn btn-success btn-lg open-order-checkout">結帳</a>
+                }
+                @* 空單（v48）：直接取消，免進單再找取消鈕；疊在 stretched-link 之上 *@
+                @if (isEmpty)
+                {
+                    <form asp-action="CancelPendingItems" method="post" class="position-relative z-2" data-submit-once onsubmit="return confirm('取消 @OrderNumberText.Format(order, TaipeiTime.BusinessToday)（空單）？');">
+                        <input type="hidden" name="orderId" value="@order.Id" />
+                        @* 列表可能過時（另一台剛加品項），後端見到有品項會擋下（v48） *@
+                        <input type="hidden" name="expectEmpty" value="true" />
+                        <button type="submit" class="btn btn-outline-danger btn-lg">取消</button>
+                    </form>
                 }
             </div>
         }

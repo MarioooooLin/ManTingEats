@@ -30,6 +30,12 @@
                 @* 標誌回到點餐頁（v35）：營業中最常用的頁面，任何時候點左上角都能回來 *@
                 @* iPad 橫放（992～1279px）只留圖示（v41）：把寬度讓給選單，選項才能加大 *@
                 <a class="navbar-brand" asp-area="" asp-controller="Order" asp-action="Index">🐶🐱 <span class="navbar-brand-text">ManTingEats</span></a>
+                @if (User.Identity?.IsAuthenticated == true)
+                {
+                    @* 手機點單待確認提醒（v44.1）：容器一律輸出，由輪詢決定顯示。
+                       v48：從內容區上方移到選單列、放在 .navbar-collapse 之外，任何寬度都看得到（收合時在 ☰ 旁），出現時不推動內容區 *@
+                    @await Component.InvokeAsync("MobileOrderAlert")
+                }
                 <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target=".navbar-collapse" aria-controls="navbarSupportedContent"
                         aria-expanded="false" aria-label="Toggle navigation">
                     <span class="navbar-toggler-icon"></span>
@@ -125,8 +131,6 @@
                 var viewingOrderId = currentController == "Order" && currentAction == "Details"
                     && int.TryParse(ViewContext.RouteData.Values["id"]?.ToString(), out var routeOrderId) ? routeOrderId : (int?)null;
                 @await Component.InvokeAsync("PendingPrintAlert", new { excludeOrderId = viewingOrderId })
-                @* 手機點單待確認提醒（v44.1）：容器一律輸出，由輪詢決定顯示 *@
-                @await Component.InvokeAsync("MobileOrderAlert")
             }
             @RenderBody()
         </main>
